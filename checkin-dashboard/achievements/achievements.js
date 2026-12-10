@@ -118,9 +118,11 @@ const checkinAchievements = (() => {
     });
     rows.sort((a,b) => b.hours - a.hours || b.validDays - a.validDays || a.name.localeCompare(b.name, 'zh-CN'));
     const calendarDays = heatDays.filter(day => day.workday);
-    if (withAchievements) awardMemberAchievements(rows, days, period, calendarDays);
-    const collective = withAchievements ? collectiveAchievements(rows, days, period, calendarDays.length) : null;
-    return {reportDay, monthStart, rows, dist, days, heatDays, teamAwards:collective?.awards ?? [],
+    const memberInventory = report.month >= achievementRulesStart ? updatedMemberAchievements : achievements;
+    const teamInventory = report.month >= achievementRulesStart ? updatedTeamAchievements : teamAchievements;
+    if (withAchievements) awardMemberAchievements(rows, days, period, calendarDays, memberInventory);
+    const collective = withAchievements ? collectiveAchievements(rows, days, period, calendarDays.length, teamInventory) : null;
+    return {reportDay, monthStart, rows, dist, days, heatDays, memberInventory, teamInventory, teamAwards:collective?.awards ?? [],
       teamProgress:collective?.profile, settlementDay:period.closed ? period.monthCloseDay : null};
   }
 
@@ -283,6 +285,35 @@ const checkinAchievements = (() => {
     }
   }
 
+  // Use the rules for the report month and keep the original keys for the local artwork pack.
+  const achievementRulesStart = '2026-12';
+  function updateInventory(items, changes) {
+    return items.map(item => {
+      const change = changes[`${item.metric}:${item.threshold}`];
+      if (!change) return item;
+      return {...item, description:undefined, ...change, name:item.image ? item.name : (change.name ?? item.name)};
+    });
+  }
+
+  const updatedMemberAchievements = updateInventory(achievements, {
+    'teamDay:2': {metric:'teamDayCount', threshold:6, attendanceMinimum:8, name:'八人六日'},
+    'teamDay:3': {metric:'teamDayCount', threshold:8, attendanceMinimum:10, name:'十人八日'},
+    'teamDay:5': {metric:'teamDayCount', threshold:8, attendanceMinimum:12, name:'十二人八日'}
+  });
+  const updatedTeamAchievements = updateInventory(teamAchievements, {
+    'attendance:5': {metric:'attendanceDays', threshold:3, attendanceMinimum:8, name:'八人三日'},
+    'attendance:8': {metric:'attendanceDays', threshold:3, attendanceMinimum:11, name:'十一人三日'},
+    'attendance:12': {threshold:14, name:'十四人同日'},
+    'tuesday:8': {threshold:13},
+    'people:10': {metric:'regulars', threshold:15, minimumDays:6, name:'十五人签名册'},
+    'streak:5': {metric:'teamStreak', threshold:8, attendanceMinimum:10, name:'八日接力棒'},
+    'nobodyLeft:1': {metric:'nobodyLeftCoverage', threshold:85, minimumParticipants:10, minimumDays:5}
+  });
+
+  function achievementMetric({metric, attendanceMinimum}) {
+    return metric === 'teamDayCount' || metric === 'attendanceDays' ? `${metric}:${attendanceMinimum}` : metric;
+  }
+
   const badgeStyles = {
   "出勤里程": [
     "日",
@@ -372,6 +403,13 @@ const checkinAchievements = (() => {
     clean: () => '月结时，至少有 5 个有效工作日，且没有只打了 1 张卡的应打卡工作日。',
     bookend: () => '月结时，当月首个与末个应打卡工作日均完成有效打卡。',
     balanced: () => '月结时，至少有 10 个有效工作日，且每个有效工作日的工时均为 6 至 10 小时（含）。',
+    teamDayCount: (days, {attendanceMinimum}) => `本人至少在 ${days} 个工作日完成有效打卡，且这些工作日每天至少有 ${attendanceMinimum} 人有效打卡（含本人）。`,
+    attendanceDays: (days, {attendanceMinimum}) => `至少有 ${days} 个工作日每天达到 ${attendanceMinimum} 人有效打卡。`,
+    attendance: people => `同一个应打卡工作日有至少 ${people} 人有效打卡。`,
+    tuesday: people => `同一个应打卡的周二有至少 ${people} 人有效打卡。`,
+    regulars: (people, {minimumDays}) => `至少有 ${people} 位成员各完成 ${minimumDays} 个有效工作日。`,
+    teamStreak: (days, {attendanceMinimum}) => `连续 ${days} 个应打卡工作日，每天都有至少 ${attendanceMinimum} 人有效打卡。`,
+    nobodyLeftCoverage: (percent, {minimumParticipants, minimumDays}) => `月结时，至少 ${minimumParticipants} 人打过工作日的卡，且其中至少 ${percent}% 的人各完成 ${minimumDays} 个有效工作日。`,
     teamDay: count => `至少有 1 个本人有效打卡的工作日，团队有效打卡人数达到 ${count} 人（含本人）。`,
     teamBusy: () => '月结时，在当月有效打卡人数最多的工作日之一完成有效打卡，当天至少有 2 人。',
     topHalf: () => '月结时，至少有 2 位成员有工时，本人的工时排名进入前半（人数向上取整）。',
@@ -390,7 +428,7 @@ const checkinAchievements = (() => {
     return {day:record.day, time:hasTime(last) ? Number(last.ts) : null};
   }
 
-  function memberAchievements(row, days, period, team, calendarDays) {
+  function memberAchievements(row, days, period, team, calendarDays, inventory, teamDayGoals) {
     const validByDay = new Map(row.valid.map(record => [record.day, record]));
     const history = new Map();
     const weekdays = new Set();
@@ -429,6 +467,9 @@ const checkinAchievements = (() => {
       recordValue('days', stamp, workDays);
       recordValue('streak', stamp, streak);
       recordValue('teamDay', stamp, day.members);
+      for (const item of teamDayGoals) {
+        if (day.members >= item.attendanceMinimum) recordValue(achievementMetric(item), stamp);
+      }
 
       const weekday = day.date.getDay();
       weekdays.add(weekday);
@@ -461,8 +502,9 @@ const checkinAchievements = (() => {
 
     const settled = period.closed ? monthAchievementValues(row, validByDay, team) : {};
     const settlementStamp = monthSettlementStamp(period);
-    const unlock = ({metric, threshold}) => {
-      const points = history.get(metric) || [];
+    const unlock = item => {
+      const {metric, threshold} = item;
+      const points = history.get(achievementMetric(item)) || [];
       if (metric === 'total') {
         const limit = Math.round(threshold * HOUR);
         if (Math.round(row.hours * HOUR) <= limit) return;
@@ -481,7 +523,7 @@ const checkinAchievements = (() => {
       return points.find(point => point.value >= limit);
     };
 
-    row.achievements = achievements.flatMap(item => {
+    row.achievements = inventory.flatMap(item => {
       const stamp = unlock(item);
       return stamp ? [{item, stamp}] : [];
     }).sort((a,b) => stampTime(b.stamp) - stampTime(a.stamp));
@@ -522,7 +564,7 @@ const checkinAchievements = (() => {
     };
   }
 
-  function awardMemberAchievements(rows, days, period, calendarDays) {
+  function awardMemberAchievements(rows, days, period, calendarDays, inventory) {
     const participants = rows.filter(row => row.hours > 0);
     const ranks = new Map();
     const ties = (row, other) => other && row.hours === other.hours && row.validDays === other.validDays;
@@ -537,7 +579,8 @@ const checkinAchievements = (() => {
       leaderCount:participants.filter(row => ranks.get(row) === 1).length,
       tiedLeaders:Boolean(participants.length >= 2 && ties(participants[1], participants[0]))
     };
-    for (const row of rows) memberAchievements(row, days, period, team, calendarDays);
+    const teamDayGoals = inventory.filter(item => item.metric === 'teamDayCount');
+    for (const row of rows) memberAchievements(row, days, period, team, calendarDays, inventory, teamDayGoals);
   }
 
   function largestWindow(times) {
@@ -551,7 +594,7 @@ const checkinAchievements = (() => {
     return largest;
   }
 
-  function collectiveAchievements(rows, days, period, calendarCount) {
+  function collectiveAchievements(rows, days, period, calendarCount, inventory) {
     const history = new Map();
     function record(metric, value, stamp) {
       if (!history.has(metric)) history.set(metric, []);
@@ -566,6 +609,12 @@ const checkinAchievements = (() => {
     }
 
     const attendees = new Set();
+    const attendanceGoals = inventory.filter(item => item.metric === 'attendanceDays');
+    const regularsGoal = inventory.find(item => item.metric === 'regulars');
+    const streakGoal = inventory.find(item => item.metric === 'teamStreak');
+    const coverageGoal = inventory.find(item => item.metric === 'nobodyLeftCoverage');
+    const attendanceByMember = new Map();
+    let regulars = 0;
     let streak = 0;
     let personDays = 0;
     const workdays = days.filter(day => day.workday);
@@ -577,14 +626,27 @@ const checkinAchievements = (() => {
         continue;
       }
 
-      for (const {row} of entries) attendees.add(row);
+      for (const {row} of entries) {
+        attendees.add(row);
+        if (regularsGoal) {
+          const validDays = (attendanceByMember.get(row) ?? 0) + 1;
+          attendanceByMember.set(row, validDays);
+          if (validDays === regularsGoal.minimumDays) regulars++;
+        }
+      }
       const count = entries.length;
-      streak = count >= 5 ? streak + 1 : 0;
+      for (const item of attendanceGoals) {
+        if (count < item.attendanceMinimum) continue;
+        const metric = achievementMetric(item);
+        record(metric, (history.get(metric)?.length ?? 0) + 1, stamp);
+      }
+      streak = count >= (streakGoal?.attendanceMinimum ?? 5) ? streak + 1 : 0;
       personDays += count;
       record('attendance', count, stamp);
       if (day.date.getDay() === 2) record('tuesday', count, stamp);
       record('people', attendees.size, stamp);
-      record('streak', streak, stamp);
+      record(streakGoal?.metric ?? 'streak', streak, stamp);
+      if (regularsGoal) record('regulars', regulars, stamp);
       record('personDays', personDays, stamp);
       if (day.key < period.effectiveDay && !partialDays.has(day.key)) record('clean', count, stamp);
 
@@ -621,21 +683,27 @@ const checkinAchievements = (() => {
     const activeCount = rows.filter(row => row.validDays > 0 || row.partialWorkdayKeys.length > 0).length;
     const tenDays = rows.filter(row => row.validDays >= 10).length;
     const fullDays = workdays.filter(day => day.members >= 5).length;
+    const coverageMembers = coverageGoal ? rows.filter(row => row.validDays >= coverageGoal.minimumDays).length : 0;
     if (period.closed) {
       const stamp = monthSettlementStamp(period);
-      record('nobodyLeft', activeCount >= 5 && attendees.size === activeCount, stamp);
+      if (coverageGoal) {
+        const coverage = activeCount >= coverageGoal.minimumParticipants ? coverageMembers * 100 / activeCount : 0;
+        record('nobodyLeftCoverage', coverage, stamp);
+      } else {
+        record('nobodyLeft', activeCount >= 5 && attendees.size === activeCount, stamp);
+      }
       record('everyDay', workdays.length > 0 && fullDays === workdays.length, stamp);
       record('tenDays', tenDays, stamp);
       record('teamLegend', personDays >= 200 && tenDays >= 8, stamp);
     }
 
-    const awards = teamAchievements.flatMap(item => {
-      const crossing = history.get(item.metric)?.find(({value}) => item.metric === 'reportedHours'
+    const awards = inventory.flatMap(item => {
+      const crossing = history.get(achievementMetric(item))?.find(({value}) => item.metric === 'reportedHours'
         ? value > item.threshold : value >= item.threshold);
       return crossing ? [{item, stamp:crossing.stamp}] : [];
     }).sort((a,b) => stampTime(b.stamp) - stampTime(a.stamp));
     const best = Object.fromEntries([...history].map(([metric, points]) => [metric, Math.max(...points.map(point => point.value))]));
-    const profile = {best, calendarCount, fullDays, activeCount, attendees:attendees.size, tenDays, personDays, closed:period.closed};
+    const profile = {best, calendarCount, fullDays, activeCount, attendees:attendees.size, tenDays, personDays, coverageMembers, closed:period.closed};
     return {awards, profile};
   }
 
@@ -648,7 +716,7 @@ const checkinAchievements = (() => {
   }
 
   function achievementDescription(item) {
-    return item.description ?? attendanceRules[item.metric](item.threshold);
+    return item.description ?? attendanceRules[item.metric](item.threshold, item);
   }
 
   function achievementSource(item) {
@@ -684,7 +752,7 @@ const checkinAchievements = (() => {
   const dailyMemberCounts = new Set(['attendance', 'tuesday', 'startTogether', 'lunch', 'evening', 'steady', 'night', 'rest', 'clean', 'endTogether']);
   const rankGoals = new Set(['topRank', 'topHalf', 'tiedFirst']);
   const memberMonthGoals = new Set(['coverage', 'full', 'mondays', 'fridays', 'clean', 'bookend', 'balanced', 'teamBusy', ...rankGoals]);
-  const teamMonthGoals = new Set(['nobodyLeft', 'everyDay', 'tenDays', 'teamLegend']);
+  const teamMonthGoals = new Set(['nobodyLeft', 'nobodyLeftCoverage', 'everyDay', 'tenDays', 'teamLegend']);
 
   function goal(label, value, target, unit, strict = false) {
     return {label, value, target, unit, strict};
@@ -693,7 +761,7 @@ const checkinAchievements = (() => {
   function memberProgress(item, profile) {
     const {metric, threshold} = item;
     const {row, best, validByDay, team, calendarDays} = profile;
-    const count = best[metric] ?? 0;
+    const count = best[achievementMetric(item)] ?? 0;
     switch (metric) {
       case 'average':
         return [goal('当前日均', row.averageDuration === null ? null : row.averageDuration / HOUR, threshold, '小时')];
@@ -737,6 +805,8 @@ const checkinAchievements = (() => {
         if (metric === 'tiedFirst') values.push(goal('榜首人数', team.leaderCount, 2, '人'));
         return values;
       }
+      case 'teamDayCount':
+        return [goal(`本人有效打卡且至少 ${item.attendanceMinimum} 人达标`, count, threshold, '天')];
       case 'teamDay':
         return [goal('本人到场日最高人数', count, threshold, '人')];
       case 'streak':
@@ -754,10 +824,18 @@ const checkinAchievements = (() => {
 
   function teamProgress(item, profile) {
     const {metric, threshold} = item;
-    const {best, calendarCount, fullDays, activeCount, attendees, tenDays, personDays} = profile;
+    const {best, calendarCount, fullDays, activeCount, attendees, tenDays, personDays, coverageMembers} = profile;
     if (dailyMemberCounts.has(metric)) return [goal('单日最高', best[metric] ?? 0, threshold, '人')];
     switch (metric) {
+      case 'attendanceDays': return [goal(`至少 ${item.attendanceMinimum} 人有效打卡`, best[achievementMetric(item)] ?? 0, threshold, '天')];
+      case 'regulars': return [goal(`各有效打卡满 ${item.minimumDays} 天`, best.regulars ?? 0, threshold, '人')];
+      case 'nobodyLeftCoverage': return [
+        goal('工作日参与人数', activeCount, item.minimumParticipants, '人'),
+        goal(`各有效打卡满 ${item.minimumDays} 天`, coverageMembers, Math.ceil(activeCount * threshold / 100), '人'),
+        goal('达标参与者占比', activeCount ? coverageMembers * 100 / activeCount : 0, threshold, '%')
+      ];
       case 'people': return [goal('已有效打卡', attendees, threshold, '人')];
+      case 'teamStreak': return [goal(`每天至少 ${item.attendanceMinimum} 人的最长连达`, best.teamStreak ?? 0, threshold, '天')];
       case 'streak': return [goal('本月最长连续达标', best.streak ?? 0, threshold, '天')];
       case 'personDays': return [goal('累计有效打卡', personDays, threshold, '人天')];
       case 'reportedHours': return [goal('团队月报总工时', best.reportedHours, threshold, '小时', true)];
@@ -951,14 +1029,14 @@ const checkinAchievements = (() => {
   function openAchievements(row, summary) {
     if (!row) return;
     openAchievementDialog({title:`${row.name}的成就`, avatar:Array.from(row.name)[0] || '·',
-      monthStart:summary.monthStart, settlementDay:summary.settlementDay, inventory:achievements,
+      monthStart:summary.monthStart, settlementDay:summary.settlementDay, inventory:summary.memberInventory,
       unlocked:row.achievements, profile:{...row.achievementProgress, row}, team:false});
   }
 
   function openTeam(summary) {
     if (!summary) return;
     openAchievementDialog({title:'团队成就', avatar:'队', monthStart:summary.monthStart,
-      settlementDay:summary.settlementDay, inventory:teamAchievements, unlocked:summary.teamAwards, profile:summary.teamProgress, team:true});
+      settlementDay:summary.settlementDay, inventory:summary.teamInventory, unlocked:summary.teamAwards, profile:summary.teamProgress, team:true});
   }
 
   return {normalize, summarize, summarizeArchive, open:openAchievements, openTeam};

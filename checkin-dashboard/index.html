@@ -37,7 +37,7 @@
 <section class="panel"><div class="panel-head"><div><div class="panel-title">打卡时间分布</div><div class="panel-desc">只展示有效打卡日中保留的签到、签退记录，按北京时间聚合到小时。</div></div></div><div class="distribution"><div class="dist-chart" id="distChart"></div><div class="dist-legend"><span>06–11 时 <b id="morningCount">—</b></span><span>12–13 时 <b id="noonCount">—</b></span><span>14–18 时 <b id="afternoonCount">—</b></span><span>19–23 时 <b id="eveningCount">—</b></span></div></div></section></div>
 <div class="footer"><span id="sourceText">数据来源：月度考勤报告</span><span>静态页面 · 无外部依赖</span></div>
 </main>
-<script src="/achievements/achievements.js?v=4"></script>
+<script src="/achievements/achievements.js?v=5"></script>
 <script>
 const INITIAL_REPORT = {rows:[]};
 const state={report:null,previous:null}; const $=id=>document.getElementById(id); const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

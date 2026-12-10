@@ -104,3 +104,45 @@ html:has(.achievement-dialog[open]) { overflow:hidden; }
 }
 .team-achievements-button:hover { background:#2a5067; }
 .team-achievements-button:focus-visible { outline:2px solid #56dcff; outline-offset:2px; }
+
+.achievement-daily { margin-top:14px; padding:12px 14px; border:1px solid #344a60; border-radius:12px; background:#122234; }
+.achievement-daily-head { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 10px; }
+.achievement-daily-head h3 { margin:0; color:#e6eefb; font-size:14px; }
+.achievement-daily-head p, .achievement-daily-empty { margin:0; color:var(--drawer-soft); font-size:12px; }
+.achievement-daily-empty { margin-top:6px; }
+.achievement-daily ul { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap:5px 8px; list-style:none; margin:8px 0 0; padding:0; }
+.achievement-daily ul[hidden] { display:none; }
+.achievement-daily li { display:flex; align-items:center; gap:8px; min-width:0; padding:4px 6px; border-radius:7px; background:#1a3044; font-size:12px; }
+.achievement-daily li[hidden] { display:none; }
+.achievement-daily button { margin-top:7px; border:0; padding:3px 0; background:none; color:#a8deed; font:inherit; font-size:12px; cursor:pointer; }
+.achievement-daily button:focus-visible { outline:2px solid #56dcff; outline-offset:2px; }
+.achievement-daily .achievement-icon { flex:0 0 30px; width:30px; height:30px; border-radius:6px; font-size:15px; }
+.achievement-daily .achievement-daily-name { flex:1; overflow-wrap:anywhere; }
+.achievement-daily li time { color:var(--drawer-soft); font-size:11px; font-variant-numeric:tabular-nums; }
+.achievement-goals { display:grid; gap:5px; margin:6px 0; max-width:33rem; }
+.achievement-goal > div { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:1px 9px; color:#b7cde0; font-size:11px; }
+.achievement-goal strong { color:#dcecf6; font-weight:650; font-variant-numeric:tabular-nums; }
+.achievement-goal progress { display:block; width:100%; height:4px; margin-top:3px; border:0; border-radius:10px; overflow:hidden; background:#26394d; }
+.achievement-goal progress::-webkit-progress-bar { background:#26394d; }
+.achievement-goal progress::-webkit-progress-value { background:#65bdbc; border-radius:10px; }
+.achievement-goal progress::-moz-progress-bar { background:#65bdbc; border-radius:10px; }
+.achievement-entry p.achievement-goal-note { color:#ccdbe8; font-size:11px; }
+
+@supports (clip-path:polygon(0 0, 100% 0, 0 100%)) {
+  .achievement-icon > span { display:none; }
+  .achievement-icon::before {
+    content:""; display:block; width:56%; aspect-ratio:1;
+    background:linear-gradient(155deg, #fff8, transparent 62%), currentColor;
+  }
+  .badge-arrival::before { clip-path:polygon(0 66%, 15% 66%, 15% 33%, 38% 10%, 62% 10%, 85% 33%, 85% 66%, 100% 66%, 100% 84%, 0 84%); }
+  .badge-streak::before { clip-path:polygon(55% 0, 89% 0, 65% 37%, 95% 37%, 29% 100%, 45% 55%, 12% 55%); }
+  .badge-hours::before { clip-path:polygon(15% 0, 85% 0, 85% 14%, 75% 14%, 75% 29%, 57% 50%, 75% 71%, 75% 86%, 85% 86%, 85% 100%, 15% 100%, 15% 86%, 25% 86%, 25% 71%, 43% 50%, 25% 29%, 25% 14%, 15% 14%); }
+  .badge-monthly::before { clip-path:polygon(50% 0, 65% 32%, 100% 38%, 75% 63%, 81% 99%, 50% 82%, 19% 99%, 25% 63%, 0 38%, 35% 32%); }
+  .badge-night::before { border-radius:50%; background:radial-gradient(circle at 72% 29%, transparent 58%, currentColor 59%); transform:rotate(6deg); }
+  .badge-team::before {
+    background:radial-gradient(circle at 24% 26%, currentColor 0 15%, transparent 16%),
+      radial-gradient(circle at 76% 26%, currentColor 0 15%, transparent 16%),
+      conic-gradient(from 0deg at 24% 46%, transparent 0 149deg, currentColor 150deg 210deg, transparent 211deg),
+      conic-gradient(from 0deg at 76% 46%, transparent 0 149deg, currentColor 150deg 210deg, transparent 211deg);
+  }
+}

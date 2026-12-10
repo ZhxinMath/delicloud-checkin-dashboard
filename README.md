@@ -4,7 +4,7 @@
 
 ## 成就
 
-首页可查看个人和团队成就。月度回顾中的成员详情也可打开当月成就。徽章由文字和 CSS 绘制，成就名称和规则在 `checkin-dashboard/achievements/achievements.js` 中配置。
+首页可查看个人和团队成就，顶部显示按北京时间 06:00 划分的今日解锁。上个月回顾显示月结当天解锁。未解锁项会显示当前值、目标和可量化的进度条。徽章由 CSS 绘制，成就名称和规则在 `checkin-dashboard/achievements/achievements.js` 中配置。
 
 ## 本地演示
 

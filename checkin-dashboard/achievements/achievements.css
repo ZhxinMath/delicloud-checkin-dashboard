@@ -63,6 +63,11 @@ html:has(.achievement-dialog[open]) { overflow:hidden; }
   background:linear-gradient(150deg,hsl(var(--badge-hue) 48% 33%),hsl(var(--badge-hue) 46% 16%));
   box-shadow:inset 0 0 0 3px #eef7ff17;
 }
+.achievement-icon.achievement-artwork {
+  display:block; border:0; background:none; box-shadow:none; overflow:hidden;
+}
+.achievement-icon.achievement-artwork::before { display:none; }
+.achievement-artwork img { display:block; width:100%; height:100%; object-fit:cover; }
 .badge-arrival { --badge-hue: 183; }
 .badge-streak { --badge-hue: 145; }
 .badge-hours { --badge-hue: 219; }

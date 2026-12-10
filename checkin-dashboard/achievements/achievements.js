@@ -270,6 +270,18 @@ const checkinAchievements = (() => {
     {"category": "月结挑战", "metric": "teamLegend", "threshold": 1, "description": "月结时，团队有效打卡达到 200 人天，且至少有 8 位成员各完成 10 个有效工作日。", "name": "月结协作奖"}
   ];
 
+  // Both themes share the same achievement rules and IDs.
+  for (const [group, items] of [['member', achievements], ['team', teamAchievements]]) {
+    for (const item of items) {
+      const key = `${group}|${item.category}|${item.metric}|${item.threshold}`;
+      const local = window.checkinAchievementTheme?.[key];
+      if (local) {
+        item.name = local.name;
+        item.image = local.image;
+      }
+    }
+  }
+
   const badgeStyles = {
   "出勤里程": [
     "日",
@@ -627,6 +639,9 @@ const checkinAchievements = (() => {
   }
 
   function achievementBadge(item) {
+    if (item.image) {
+      return `<span class="achievement-icon achievement-artwork" aria-hidden="true"><img src="${esc(item.image)}" alt="" loading="lazy"></span>`;
+    }
     const [glyph, theme] = badgeStyles[item.category];
     return `<span class="achievement-icon badge-${theme}" aria-hidden="true"><span>${glyph}</span></span>`;
   }

@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import threading
-from flask import Flask, abort, jsonify, request, send_from_directory
+from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from web_auth import AuthManager
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -17,6 +17,42 @@ REPORT_DIR = Path(os.environ.get("DELICLOUD_OUTPUT_DIR", Path.home() / "deliclou
 app = Flask(__name__, static_folder=None)
 auth = AuthManager()
 refresh_lock = threading.Lock()
+
+def load_achievement_pack(directory):
+    """Read local names and images. A missing or incomplete catalog uses the built-in theme."""
+    try:
+        directory = directory.resolve()
+        catalog = json.loads((directory / "catalog.json").read_text(encoding="utf-8"))
+        if not isinstance(catalog, dict):
+            return {}
+        pack = {}
+        for key, entry in catalog.items():
+            name = entry["name"]
+            image = (directory / entry["image"]).resolve()
+            if (
+                not isinstance(name, str)
+                or not name.strip()
+                or not image.is_relative_to(directory)
+                or image.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}
+                or not image.is_file()
+            ):
+                return {}
+            pack[key] = (name, image)
+        return pack
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+        return {}
+
+
+pack_directory = Path(os.environ.get(
+    "DELICLOUD_ACHIEVEMENT_PACK", BASE_DIR.parent / "private-assets" / "achievement-artwork"
+)).expanduser()
+achievement_pack = load_achievement_pack(pack_directory)
+achievement_images = tuple(image for name, image in achievement_pack.values())
+achievement_theme = {
+    key: {"name": name, "image": f"/achievements/local/{number}"}
+    for number, (key, (name, image)) in enumerate(achievement_pack.items(), start=1)
+}
+
 
 def latest_report():
     reports = sorted(REPORT_DIR.glob("month-report-*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -33,7 +69,25 @@ def index():
 def achievement_asset(filename):
     if filename not in {"achievements.css", "achievements.js"}:
         abort(404)
+    if filename == "achievements.js" and achievement_theme:
+        theme = json.dumps(achievement_theme, ensure_ascii=True)
+        script = (BASE_DIR / "achievements" / filename).read_text(encoding="utf-8")
+        return Response(
+            f"window.checkinAchievementTheme = {theme};\n{script}",
+            mimetype="text/javascript",
+            headers={"Cache-Control": "private, no-store"},
+        )
     return send_from_directory(BASE_DIR / "achievements", filename, max_age=0)
+
+
+@app.get("/achievements/local/<int:image_id>")
+def local_achievement_image(image_id):
+    if not 1 <= image_id <= len(achievement_images):
+        abort(404)
+    image = achievement_images[image_id - 1]
+    response = send_from_directory(image.parent, image.name)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 @app.get("/pi")
 @app.get("/pi.html")

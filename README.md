@@ -4,7 +4,13 @@
 
 ## 成就
 
-首页可查看个人和团队成就，顶部显示按北京时间 06:00 划分的今日解锁。上个月回顾显示月结当天解锁。未解锁项会显示当前值、目标和可量化的进度条。徽章由 CSS 绘制，成就名称和规则在 `checkin-dashboard/achievements/achievements.js` 中配置。
+首页可查看个人和团队成就，顶部显示按北京时间 06:00 划分的今日解锁。上个月回顾显示月结当天解锁。未解锁项会显示当前值、目标和可量化的进度条。内置徽章由 CSS 绘制，成就名称和规则在 `checkin-dashboard/achievements/achievements.js` 中配置。
+
+### 本地成就素材
+
+看板启动时检查 `private-assets/achievement-artwork/catalog.json`。有可读取的目录和图片时，个人及团队成就会使用其中的名称和图片。缺少资源包或清单中有图片缺失时，使用内置名称和 CSS 徽章。可通过 `DELICLOUD_ACHIEVEMENT_PACK` 指定资源包目录，增删资源包后重启看板即可切换。
+
+`catalog.json` 的键格式为 `member|类别|指标|阈值` 或 `team|类别|指标|阈值`。值包含 `name` 和 `image`，其中 `image` 是资源包内的相对路径。
 
 ## 本地演示
 

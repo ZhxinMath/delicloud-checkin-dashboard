@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import threading
+from urllib.parse import urlsplit
 from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from web_auth import AuthManager
 
@@ -17,6 +18,27 @@ REPORT_DIR = Path(os.environ.get("DELICLOUD_OUTPUT_DIR", Path.home() / "deliclou
 app = Flask(__name__, static_folder=None)
 auth = AuthManager()
 refresh_lock = threading.Lock()
+
+def achievement_source(entry):
+    source = entry.get("source")
+    if not isinstance(source, dict):
+        return None
+    game = source.get("game")
+    if not isinstance(game, str) or not game.strip():
+        return None
+    result = {"game": game}
+    for field in ("achievement_url", "image_url"):
+        value = source.get(field)
+        if not isinstance(value, str):
+            continue
+        try:
+            url = urlsplit(value)
+            if url.scheme == "https" and url.hostname:
+                result[field] = value
+        except ValueError:
+            continue
+    return result
+
 
 def load_achievement_pack(directory):
     """Read local names and images. A missing or incomplete catalog uses the built-in theme."""
@@ -37,7 +59,7 @@ def load_achievement_pack(directory):
                 or not image.is_file()
             ):
                 return {}
-            pack[key] = (name, image)
+            pack[key] = (name, image, achievement_source(entry))
         return pack
     except (OSError, ValueError, RuntimeError, TypeError, KeyError):
         return {}
@@ -47,10 +69,10 @@ pack_directory = Path(os.environ.get(
     "DELICLOUD_ACHIEVEMENT_PACK", BASE_DIR.parent / "private-assets" / "achievement-artwork"
 )).expanduser()
 achievement_pack = load_achievement_pack(pack_directory)
-achievement_images = tuple(image for name, image in achievement_pack.values())
+achievement_images = tuple(image for _, image, _ in achievement_pack.values())
 achievement_theme = {
-    key: {"name": name, "image": f"/achievements/local/{number}"}
-    for number, (key, (name, image)) in enumerate(achievement_pack.items(), start=1)
+    key: {"name": name, "image": f"/achievements/local/{number}", "source": source}
+    for number, (key, (name, _, source)) in enumerate(achievement_pack.items(), start=1)
 }
 
 

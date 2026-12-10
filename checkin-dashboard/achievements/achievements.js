@@ -278,6 +278,7 @@ const checkinAchievements = (() => {
       if (local) {
         item.name = local.name;
         item.image = local.image;
+        item.source = local.source;
       }
     }
   }
@@ -646,8 +647,20 @@ const checkinAchievements = (() => {
     return `<span class="achievement-icon badge-${theme}" aria-hidden="true"><span>${glyph}</span></span>`;
   }
 
+  function achievementDescription(item) {
+    return item.description ?? attendanceRules[item.metric](item.threshold);
+  }
+
+  function achievementSource(item) {
+    if (!item.source) return '';
+    const {game, achievement_url:achievementUrl, image_url:imageUrl} = item.source;
+    const links = [[achievementUrl, '原成就'], [imageUrl, '原图']]
+      .filter(([url]) => url)
+      .map(([url, label]) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+    return `<p class="achievement-source">${[`《${esc(game)}》`, ...links].join(' · ')}</p>`;
+  }
+
   function achievementEntry(item, stamp) {
-    const description = item.description ?? attendanceRules[item.metric](item.threshold);
     let status = '<div class="achievement-unlocked"><span class="achievement-locked-label">未解锁</span></div>';
     if (stamp) {
       const date = stamp.time === null ? stamp.day : unlockClock.format(stamp.time);
@@ -659,8 +672,9 @@ const checkinAchievements = (() => {
       ${achievementBadge(item)}
       <div>
         <h4>${esc(item.name)}</h4>
-        <p>${esc(description)}</p>
+        <p>${esc(achievementDescription(item))}</p>
         ${stamp ? '' : progressMarkup(item, selected.profile, selected.team)}
+        ${achievementSource(item)}
       </div>
       ${status}
     </li>`;
@@ -819,7 +833,17 @@ const checkinAchievements = (() => {
     more.textContent = `展开其余 ${today.length - previewLimit} 项`;
     $('achievementDailyList').innerHTML = today.map(({item, stamp}, index) => {
       const time = stamp.time === null ? '' : unlockClock.format(stamp.time).slice(-5);
-      return `<li${index >= previewLimit ? ' data-daily-extra hidden' : ''}>${achievementBadge(item)}<span class="achievement-daily-name">${esc(item.name)}</span>${time ? `<time datetime="${new Date(stamp.time).toISOString()}">${time}</time>` : ''}</li>`;
+      return `<li${index >= previewLimit ? ' data-daily-extra hidden' : ''}>
+        ${achievementBadge(item)}
+        <div class="achievement-daily-info">
+          <div class="achievement-daily-meta">
+            <strong>${esc(item.name)}</strong>
+            ${time ? `<time datetime="${new Date(stamp.time).toISOString()}">${time}</time>` : ''}
+          </div>
+          <p class="achievement-daily-rule">${esc(achievementDescription(item))}</p>
+          ${achievementSource(item)}
+        </div>
+      </li>`;
     }).join('');
     more.onclick = () => {
       const expanded = more.getAttribute('aria-expanded') === 'true';

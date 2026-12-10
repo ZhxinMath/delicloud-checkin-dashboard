@@ -1,0 +1,15 @@
+[Unit]
+Description=Refresh Delicloud monthly report at six daily times
+
+[Timer]
+OnCalendar=*-*-* 10:00:00
+OnCalendar=*-*-* 11:00:00
+OnCalendar=*-*-* 12:00:00
+OnCalendar=*-*-* 21:00:00
+OnCalendar=*-*-* 22:00:00
+OnCalendar=*-*-* 23:00:00
+Persistent=true
+Unit=delicloud-checkin-refresh.service
+
+[Install]
+WantedBy=timers.target

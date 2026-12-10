@@ -1,0 +1,6 @@
+[Unit]
+Description=Refresh Delicloud monthly report
+
+[Service]
+Type=oneshot
+ExecStart=%h/delicloud-job/checkin-dashboard/refresh_report.sh

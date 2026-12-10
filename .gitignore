@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv*/
+.env
+*.env
+browser-profile/
+delicloud-session.json
+web-auth.env
+delicloud-reports/
+.demo-reports/
+checkin-dashboard/monthly-review.html
+*.json
+*.csv
+*.log

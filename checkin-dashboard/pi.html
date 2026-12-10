@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>打卡看板</title>
+<style>
+:root{--bg:#081322;--panel:#13253a;--panel2:#1b3347;--line:#2b4660;--text:#f4f8ff;--muted:#9fb2ca;--cyan:#55ddff;--gold:#ffca63;--green:#4cdb85;--red:#ff9c7b}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+#app{width:100vw;height:100vh;max-width:480px;max-height:320px;margin:0 auto;padding:7px 9px 5px;display:grid;grid-template-rows:27px 82px 1fr 14px;gap:5px;background:radial-gradient(circle at 100% 0,#183e58 0,transparent 44%),linear-gradient(150deg,#0b1a2b,#07111e 75%)}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);font-size:11px;color:var(--muted)}header strong{font-size:16px;letter-spacing:.04em;color:var(--text)}#status{font-size:9px;color:var(--green)}
+.hero{display:grid;grid-template-columns:1.2fr .8fr;gap:7px;min-height:0}.winner,.statbox,.rankbox{border:1px solid var(--line);background:rgba(19,37,58,.9);border-radius:10px}.winner{padding:7px 10px;overflow:hidden}.eyebrow{font-size:9px;color:var(--gold)}#winner{margin-top:2px;font-size:24px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#winnerMeta{font-size:9px;color:var(--muted);margin-top:2px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:5px}.statbox{padding:4px 6px;display:flex;flex-direction:column;justify-content:center}.statbox b{font-size:16px;line-height:1.05}.statbox span{font-size:8px;color:var(--muted);margin-top:3px}
+.rankbox{min-height:0;overflow:hidden;padding:6px 8px}.rankhead{height:18px;display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:9px;border-bottom:1px solid var(--line)}.rankhead strong{font-size:11px;color:var(--text)}#rows{height:calc(100% - 18px)}.row{height:20%;display:grid;grid-template-columns:20px 1fr 58px 40px;align-items:center;border-bottom:1px solid rgba(43,70,96,.55);font-size:10px}.row:last-child{border-bottom:0}.num{color:var(--muted);text-align:center}.row:first-child .num{color:var(--gold);font-weight:bold}.name{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:4px}.hours{text-align:right;color:var(--cyan);font-variant-numeric:tabular-nums}.days{text-align:right;color:var(--muted);font-size:9px}footer{font-size:8px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;white-space:nowrap}#error{color:var(--red);display:none}
+</style>
+</head>
+<body>
+<div id="app">
+  <header><strong>本月打卡看板</strong><span id="status">● 读取中</span></header>
+  <section class="hero"><div class="winner"><div class="eyebrow">🏆 当前榜一 · 总工作时长</div><div id="winner">—</div><div id="winnerMeta">正在读取报表…</div></div><div class="stats"><div class="statbox"><b id="totalHours">—</b><span>团队总小时</span></div><div class="statbox"><b id="active">—</b><span>有效成员</span></div><div class="statbox"><b id="totalDays">—</b><span>有效天数</span></div><div class="statbox"><b id="avg">—</b><span>平均小时/天</span></div></div></section>
+  <section class="rankbox"><div class="rankhead"><strong>月度排行</strong><span>总时长　有效天数</span></div><div id="rows"></div></section>
+  <footer><span id="updated">数据更新：—</span><span id="error">读取失败</span></footer>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+function validDays(row){
+  if(row.actual_attendance_days!==undefined && row.actual_attendance_days!==null) return Number(row.actual_attendance_days)||0;
+  const hours=row.workday_hours||{};
+  const keys=Object.keys(hours);
+  if(keys.length)return keys.length;
+  const grouped={};
+  (row.events||[]).forEach(e=>{if(!grouped[e.day]) grouped[e.day]=[]; grouped[e.day].push(e)});
+  return Object.values(grouped).filter(x=>x.length>=2).length;
+}
+function render(report){
+  const rows=(report.rows||[]).map(r=>Object.assign({},r,{name:r.name||r.member_name||'—',days:validDays(r),hours:Number(r.working_time||r.hours||0)})).sort((a,b)=>b.hours-a.hours||b.days-a.days);
+  const top=rows[0]||{name:'暂无数据',hours:0,days:0};
+  const totalHours=rows.reduce((n,r)=>n+r.hours,0), totalDays=rows.reduce((n,r)=>n+r.days,0);
+  $('winner').textContent=top.name;
+  $('winnerMeta').textContent=`${top.hours.toFixed(1)} 小时 · ${top.days} 个有效日`;
+  $('totalHours').textContent=totalHours.toFixed(1);
+  $('active').textContent=rows.filter(r=>r.days>0).length;
+  $('totalDays').textContent=totalDays;
+  $('avg').textContent=totalDays?(totalHours/totalDays).toFixed(1):'0.0';
+  $('rows').innerHTML=rows.slice(0,5).map((r,i)=>`<div class="row"><span class="num">${i+1}</span><span class="name">${String(r.name||'—').replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]))}</span><span class="hours">${r.hours.toFixed(1)}h</span><span class="days">${r.days} 天</span></div>`).join('')||'<div class="row">暂无数据</div>';
+  $('updated').textContent='更新：'+String(report.fetched_at||'—').replace('T',' ').slice(0,16);
+  $('status').textContent='● 实时'; $('status').style.color='var(--green)'; $('error').style.display='none';
+}
+async function load(){try{const r=await fetch('/api/report?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('report '+r.status);render(await r.json())}catch(e){$('status').textContent='● 失败';$('status').style.color='var(--red)';$('error').textContent='暂时无法读取报表';$('error').style.display='inline'}}
+load();setInterval(load,60000);
+</script>
+</body>
+</html>

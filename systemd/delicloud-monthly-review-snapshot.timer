@@ -1,0 +1,10 @@
+[Unit]
+Description=Capture the previous month's Delicloud report at 05:58 China time
+
+[Timer]
+OnCalendar=*-*-01 05:58:00 Asia/Shanghai
+AccuracySec=1s
+Unit=delicloud-monthly-review@snapshot.service
+
+[Install]
+WantedBy=timers.target

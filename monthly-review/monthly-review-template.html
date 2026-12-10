@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#081322">
+<title>上个月回顾 · @YEAR@ 年 @MONTH@ 月</title>
+<style>
+:root{
+  --bg:#07111f;--bg-2:#0a1728;--panel:rgba(14,29,51,.86);--panel-2:rgba(18,37,64,.84);
+  --line:rgba(157,188,229,.16);--line-strong:rgba(157,188,229,.27);--text:#f6f9ff;--muted:#94a5c3;
+  --soft:#c8d5ec;--cyan:#56dcff;--blue:#7d8cff;--purple:#b08fff;--gold:#ffcc68;--green:#4be285;
+  --yellow:#ffd36f;--red:#ff7480;--shadow:0 24px 70px rgba(0,0,0,.25)
+}
+*{box-sizing:border-box}
+html{background:var(--bg);scroll-behavior:smooth}
+body{margin:0;min-height:100vh;color:var(--text);font-family:Inter,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:radial-gradient(900px 560px at 92% -16%,rgba(106,88,255,.28),transparent 65%),radial-gradient(760px 500px at -12% 17%,rgba(33,202,225,.16),transparent 62%),linear-gradient(180deg,var(--bg),#06101c 78%)}
+button,input{font:inherit}
+button{cursor:pointer}
+.wrap{width:min(1240px,calc(100% - 36px));margin:0 auto;padding:30px 0 54px}
+.topline{display:flex;justify-content:space-between;gap:30px;align-items:flex-start;margin-bottom:24px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--soft);font-size:12px;letter-spacing:.16em;font-weight:800}.brand-mark{display:grid;place-items:center;width:27px;height:27px;border-radius:9px;color:#091525;background:linear-gradient(135deg,var(--cyan),var(--purple));box-shadow:0 8px 24px rgba(86,220,255,.24)}
+h1{font-size:clamp(38px,5.3vw,70px);line-height:1;letter-spacing:-.065em;margin:18px 0 12px;max-width:850px}.sub{max-width:780px;color:var(--muted);font-size:14px;line-height:1.75;margin:0}.top-meta{text-align:right;white-space:nowrap;color:var(--muted);font-size:12px;line-height:1.7}.top-meta strong{display:block;color:var(--text);font-size:14px;margin-top:4px}.period{display:inline-flex;align-items:center;gap:7px;padding:8px 11px;border:1px solid var(--line-strong);border-radius:999px;background:rgba(14,31,54,.75);color:var(--soft);font-size:12px}.period-dot{width:7px;height:7px;border-radius:50%;background:var(--gold);box-shadow:0 0 13px rgba(255,204,104,.6)}
+.hero{position:relative;overflow:hidden;border:1px solid rgba(255,204,104,.34);border-radius:29px;padding:29px 31px;margin-bottom:16px;background:linear-gradient(120deg,rgba(72,55,31,.97),rgba(22,39,64,.97) 68%,rgba(18,33,56,.98));box-shadow:var(--shadow)}.hero:before{content:"";position:absolute;right:-130px;top:-180px;width:480px;height:480px;border-radius:50%;background:radial-gradient(circle,rgba(255,204,104,.26),transparent 67%)}.hero:after{content:"";position:absolute;right:10%;bottom:-150px;width:320px;height:320px;border:1px solid rgba(86,220,255,.15);border-radius:50%;box-shadow:0 0 0 26px rgba(86,220,255,.03),0 0 0 52px rgba(86,220,255,.02)}.hero-grid{position:relative;z-index:1;display:grid;grid-template-columns:1.2fr .8fr;gap:28px;align-items:end}.eyebrow{color:var(--gold);font-size:12px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}.winner{font-size:clamp(56px,8.2vw,98px);line-height:.93;letter-spacing:-.085em;font-weight:900;margin:6px 0 14px}.winner-note{color:#ded8cd;font-size:13px;line-height:1.65;max-width:590px}.hero-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.hero-stat{min-width:0;padding:18px;border:1px solid rgba(255,229,169,.25);border-radius:18px;background:rgba(6,15,30,.32)}.hero-stat b{display:block;font-size:30px;letter-spacing:-.055em}.hero-stat span{color:#cfc7b3;font-size:12px}.hero-stat small{font-size:11px;color:#a99c80;margin-left:4px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}.card{border:1px solid var(--line);border-radius:20px;padding:19px 20px;background:linear-gradient(150deg,rgba(20,41,70,.84),rgba(10,24,43,.82));box-shadow:0 12px 36px rgba(0,0,0,.12)}.card-label{color:var(--muted);font-size:12px;margin-bottom:10px}.card-value{font-size:29px;line-height:1;font-weight:800;letter-spacing:-.055em}.card-value em{font-style:normal;font-size:12px;color:var(--muted);font-weight:500;margin-left:5px;letter-spacing:0}.card-note{color:#7086a9;font-size:11px;margin-top:10px}
+.grid-2{display:grid;grid-template-columns:1.2fr .8fr;gap:16px;margin-bottom:16px}.panel{overflow:hidden;border:1px solid var(--line);border-radius:24px;background:var(--panel);box-shadow:var(--shadow)}.panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding:21px 24px 17px;border-bottom:1px solid var(--line)}.panel-title{font-size:18px;font-weight:800;letter-spacing:-.035em}.panel-desc{color:var(--muted);font-size:12px;line-height:1.6;margin-top:6px}.panel-body{padding:21px 24px 23px}
+.segmented{display:flex;gap:5px;padding:4px;border:1px solid var(--line);border-radius:11px;background:rgba(6,16,31,.45);flex-shrink:0}.segmented button{border:0;border-radius:7px;padding:7px 9px;color:var(--muted);background:transparent;font-size:11px}.segmented button.active{color:#071421;background:var(--cyan);font-weight:800}
+.chart{height:224px;display:grid;grid-template-columns:repeat(@LAST_DAY@,minmax(0,1fr));align-items:end;gap:5px;padding:10px 0 24px;border-bottom:1px solid var(--line)}.chart-col{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:end;gap:7px;min-width:0}.chart-value{font-size:10px;color:#b7c7e1;min-height:14px}.chart-track{height:155px;width:100%;display:flex;align-items:end;justify-content:center}.chart-bar{width:min(22px,80%);min-height:3px;border-radius:8px 8px 3px 3px;background:linear-gradient(180deg,var(--purple),var(--blue));box-shadow:0 0 15px rgba(176,143,255,.2);transition:transform .18s,filter .18s}.chart-col:hover .chart-bar{transform:translateY(-2px);filter:brightness(1.18)}.chart-col.weekend .chart-bar{background:linear-gradient(180deg,var(--cyan),#5c94ef)}.chart-label{color:#7f92b2;font-size:10px}.chart-footer{display:flex;justify-content:space-between;gap:14px;color:var(--muted);font-size:11px;margin-top:14px}.chart-footer b{color:var(--text)}
+.story{height:100%;padding:22px 24px 24px}.story h2{font-size:24px;line-height:1.25;letter-spacing:-.05em;margin:11px 0 12px}.story-list{display:grid;gap:10px}.story-item{display:flex;gap:11px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}.story-item:first-child{border-top:0;padding-top:0}.story-icon{display:grid;place-items:center;width:27px;height:27px;flex:none;border-radius:9px;background:rgba(86,220,255,.1);color:var(--cyan);font-size:13px}.story-item b{display:block;font-size:13px}.story-item span{display:block;color:var(--muted);font-size:11px;margin-top:3px;line-height:1.5}
+.compare-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.compare-card{padding:16px;border:1px solid var(--line);border-radius:16px;background:rgba(7,17,32,.35)}.compare-label{color:var(--muted);font-size:11px}.compare-value{font-size:25px;font-weight:800;letter-spacing:-.05em;margin-top:8px}.compare-sub{font-size:11px;color:#8094b6;margin-top:6px}.compare-bar{height:7px;margin-top:13px;border-radius:999px;background:rgba(150,180,220,.12);overflow:hidden}.compare-fill{height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--cyan),var(--blue))}
+.ranking{margin-bottom:16px}.ranking-tools{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.search{width:170px;border:1px solid var(--line-strong);border-radius:10px;background:rgba(6,17,31,.5);color:var(--text);padding:8px 10px;font-size:12px;outline:none}.search:focus{border-color:var(--cyan)}.sort-btn{border:1px solid var(--line);background:rgba(18,35,62,.7);color:var(--muted);border-radius:9px;padding:8px 10px;font-size:11px}.sort-btn.active,.sort-btn:hover{color:var(--cyan);border-color:rgba(86,220,255,.55)}.table-wrap{overflow:auto}table{width:100%;min-width:920px;border-collapse:collapse}th{text-align:left;padding:14px 24px;color:#7e92b4;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}td{padding:13px 24px;border-top:1px solid rgba(157,188,229,.1);font-size:13px;white-space:nowrap;vertical-align:middle}tbody tr:first-child td{border-top:0}tbody tr:hover{background:rgba(86,220,255,.04)}tbody tr.top-row{background:linear-gradient(90deg,rgba(255,204,104,.13),transparent 76%)}.rank{width:62px;color:var(--muted)}.top-row .rank{color:var(--gold);font-size:18px;font-weight:800}.member{font-weight:750}.hours{display:flex;align-items:center;gap:10px}.hours-bar{width:130px;height:7px;border-radius:99px;background:linear-gradient(90deg,var(--cyan),var(--blue));opacity:.9}.muted{color:var(--muted)}.heat{display:grid;grid-template-columns:repeat(@LAST_DAY@,8px);gap:3px;min-width:327px}.cell{width:8px;height:8px;border-radius:2px;background:rgba(143,168,205,.11)}.cell.partial{background:var(--yellow);box-shadow:0 0 8px rgba(255,211,111,.24)}.cell.full{background:var(--green);box-shadow:0 0 8px rgba(75,226,133,.28)}.legend{display:flex;gap:13px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:11px}.legend-item{display:inline-flex;gap:5px;align-items:center}.legend-dot{width:9px;height:9px;border-radius:3px;background:rgba(143,168,205,.11)}.legend-dot.partial{background:var(--yellow)}.legend-dot.full{background:var(--green)}
+.footer{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;color:#6f83a4;font-size:11px;margin-top:14px}.footer strong{color:#9fb2d0;font-weight:600}
+.empty{padding:30px;color:var(--muted);text-align:center}
+@media(max-width:1040px){.cards{grid-template-columns:repeat(2,1fr)}.grid-2{grid-template-columns:1fr}.story{min-height:0}}
+@media(max-width:760px){.wrap{width:min(100% - 24px,1240px);padding-top:22px}.topline{display:block}.top-meta{text-align:left;margin-top:17px}.hero{padding:23px;border-radius:22px}.hero-grid{grid-template-columns:1fr}.hero-stats{max-width:390px}.panel-head{display:block}.segmented,.ranking-tools{margin-top:13px}.story{padding:21px}.chart{gap:3px;padding-left:2px;padding-right:2px}.chart-label{font-size:9px}.panel-head,.panel-body{padding-left:18px;padding-right:18px}.table-wrap{margin:0 -1px}.ranking-tools .search{width:100%}}
+@media(max-width:460px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.winner{font-size:58px}.compare-grid{grid-template-columns:1fr}.hero-stat b{font-size:26px}}
+
+.chart-col{padding:0;border:0;background:none;color:inherit}
+.chart-col:focus-visible{outline:2px solid var(--cyan);outline-offset:2px;border-radius:4px}
+.chart-col[aria-pressed=true] .chart-bar{background:var(--gold)}
+.segmented{width:fit-content}
+.hours{font-variant-numeric:tabular-nums}
+.heat-legend{padding:14px 24px 4px}
+.legend-dot{border:1px solid var(--line-strong)}
+.winner{margin-top:14px}
+.story h2{font-size:20px;margin:0 0 21px}
+.card-note{color:var(--muted)}
+@media(max-width:540px){.chart-value,.chart-label{font-size:8px}.chart-col:nth-child(even) .chart-label{visibility:hidden}.chart-col:last-child .chart-label{visibility:visible}.chart-value{visibility:hidden}.chart{height:174px}.chart-track{height:128px}.card{padding:15px 13px}.card-value{font-size:25px}.card-note{line-height:1.5}.chart-col{gap:4px}}
+
+html:has(.member-dialog[open]) { overflow: hidden; }
+.jump-links { display:flex; flex-wrap:wrap; gap:16px; margin-top:13px; font-size:13px; }
+.jump-links a { color:var(--cyan); text-underline-offset:4px; }
+.timing-panel, .ranking { scroll-margin-top:16px; }
+.timing-panel { margin-bottom:16px; }
+.timing-head { align-items:center; }
+.timing-head h2, .chart-heading h3 { margin:0; }
+.timing-head .panel-desc { margin-bottom:0; }
+.timing-body { padding:20px 24px 24px; }
+.timing-kpis { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.timing-kpi {
+  padding:14px 16px; border:1px solid var(--line); border-radius:14px;
+  background:linear-gradient(145deg, #10243c, #0a182c); color:var(--text);
+}
+.timing-kpi span, .timing-kpi small { display:block; color:var(--muted); font-size:12px; line-height:1.5; }
+.timing-kpi strong { display:block; margin:6px 0 5px; font-size:clamp(22px,3.2vw,34px); letter-spacing:-.04em; }
+.timing-kpi strong, .chart-readout { font-variant-numeric:tabular-nums; }
+.timing-kpi.start strong { color:var(--cyan); }
+.timing-kpi.end strong { color:var(--purple); }
+.timing-grid { display:grid; grid-template-columns:minmax(0,1.22fr) minmax(0,1fr); gap:12px; margin-top:14px; }
+.chart-card { min-width:0; border:1px solid var(--line); border-radius:16px; padding:15px 15px 11px; background:#0a1729; }
+.chart-heading { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
+.chart-heading h3 { font-size:14px; }
+.chart-unit, .timing-legend { color:var(--muted); font-size:11px; }
+.timing-legend { display:flex; flex-wrap:wrap; gap:10px; }
+.timing-legend span { display:flex; align-items:center; gap:5px; }
+.timing-legend span::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--legend); }
+.timing-legend .start { --legend:var(--cyan); }
+.timing-legend .end { --legend:var(--purple); }
+.timing-legend .single { --legend:var(--gold); }
+.timing-legend .mean::before { width:14px; height:0; border-top:2px dashed currentColor; border-radius:0; }
+.time-canvas { display:block; width:100%; height:220px; cursor:crosshair; }
+.time-canvas:focus-visible, .person-link:focus-visible, .close-detail:focus-visible { outline:2px solid var(--cyan); outline-offset:3px; }
+.chart-readout { min-height:2.5em; margin:8px 0 0; font-size:12px; color:var(--soft); line-height:1.5; }
+.person-link { border:0; padding:4px 0; background:none; color:var(--cyan); font-weight:750; text-underline-offset:4px; }
+.person-link:hover { text-decoration:underline; }
+.member-dialog {
+  width:min(1050px,calc(100% - 32px)); max-height:calc(100dvh - 36px); padding:0;
+  border:1px solid var(--line-strong); border-radius:22px; background:#0d1b30; color:var(--text); box-shadow:var(--shadow);
+}
+.member-dialog::backdrop { background:rgba(3,8,17,.76); backdrop-filter:blur(4px); }
+.member-head {
+  position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; gap:12px;
+  align-items:center; padding:17px 22px; border-bottom:1px solid var(--line); background:#101f35;
+}
+.member-head h2 { font-size:28px; line-height:1.1; margin:0 0 5px; }
+.member-head p, .person-sample, .timing-note { font-size:12px; color:var(--muted); line-height:1.65; }
+.member-head p { margin:0; }
+.close-detail { color:var(--text); border:1px solid var(--line-strong); border-radius:9px; background:#182c46; padding:7px 10px; white-space:nowrap; }
+.member-body { padding:16px 22px 20px; }
+.member-chart + .member-chart { margin-top:10px; }
+.member-chart .time-canvas { height:158px; }
+.member-chart .duration-canvas { height:136px; }
+.person-sample { margin:8px 0 12px; }
+.person-readout { min-height:0; margin:10px 0 2px; }
+.timing-note { margin:8px 0 0; }
+@media(max-width:800px) { .timing-grid { grid-template-columns:1fr; } }
+@media(max-width:550px) {
+  .timing-body, .member-body, .member-head { padding-left:12px; padding-right:12px; }
+  .timing-kpis { gap:6px; }
+  .timing-kpi { padding:10px 7px; }
+  .timing-kpi strong { font-size:21px; }
+  .timing-kpi small { font-size:10px; }
+  .chart-card { padding:11px 8px 8px; }
+  .time-canvas { height:175px; }
+  .member-dialog { width:calc(100% - 16px); max-height:calc(100dvh - 20px); }
+}
+
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="topline">
+    <div>
+      <div class="brand"><span class="brand-mark">✦</span> MONTHLY REVIEW</div>
+      <h1>上个月打卡回顾</h1>
+      <p class="sub">@YEAR@ 年 @MONTH@ 月 1 日–@LAST_DAY@ 日 · 团队工时、每日打卡与成员排行</p>
+      <nav class="jump-links" aria-label="回顾导航"><a href="/">← 返回本月榜单</a><a href="#team-timing">团队打卡时间 ↓</a><a href="#members">成员分析 ↓</a></nav>
+    </div>
+    <div class="top-meta"><span class="period"><i class="period-dot"></i>上个月 · @YEAR@ 年 @MONTH@ 月</span><strong id="updatedAt">—</strong><span>归档数据采集时间（北京时间）</span></div>
+  </header>
+
+  <section class="hero" aria-live="polite">
+    <div class="hero-grid">
+      <div>
+        <div class="eyebrow">🏆 月度工作时长榜一</div>
+
+        <div class="winner" id="winnerName">—</div>
+        <div class="winner-note" id="winnerNote">正在读取月报快照…</div>
+      </div>
+      <div class="hero-stats">
+        <div class="hero-stat"><b id="winnerHours">—</b><span>总工作时长<small>小时</small></span></div>
+        <div class="hero-stat"><b id="winnerDays">—</b><span>有效打卡<small>天</small></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="cards" aria-label="月度概览">
+    <div class="card"><div class="card-label">团队总工作时长</div><div class="card-value"><span id="totalHours">—</span><em>小时</em></div><div class="card-note">含非工作日工时</div></div>
+    <div class="card"><div class="card-label">团队有效打卡</div><div class="card-value"><span id="validDays">—</span><em>人天</em></div><div class="card-note">覆盖 <span id="validMembers"></span> 位成员</div></div>
+    <div class="card"><div class="card-label">有打卡的成员</div><div class="card-value"><span id="activeMembers">—</span><em>人</em></div><div class="card-note">占团队成员 <span id="activeRate">—</span></div></div>
+    <div class="card"><div class="card-label">工作日平均工时</div><div class="card-value"><span id="workdayAvg">—</span><em>小时/天</em></div><div class="card-note">工作日工时 ÷ 有效打卡人天</div></div>
+  </section>
+
+  <section class="panel timing-panel" id="team-timing" aria-labelledby="team-timing-title">
+    <header class="panel-head timing-head">
+      <div>
+        <h2 class="panel-title" id="team-timing-title">团队打卡时间</h2>
+        <p class="panel-desc">北京时间 06:00 划分打卡日。上班、下班时间取有两条及以上记录当天的首末打卡。</p>
+      </div>
+      <div class="segmented" role="group" aria-label="团队时段统计范围">
+        <button data-scope="work" type="button">仅工作日</button>
+        <button data-scope="all" type="button">全部日期</button>
+      </div>
+    </header>
+    <div class="timing-body">
+      <div class="timing-kpis" aria-label="团队平均打卡时间">
+        <div class="timing-kpi"><span>平均打卡时间</span><strong id="team-clock">—</strong><small id="team-clock-count"></small></div>
+        <div class="timing-kpi start"><span>平均上班时间</span><strong id="team-start">—</strong><small id="team-pair-count"></small></div>
+        <div class="timing-kpi end"><span>平均下班时间</span><strong id="team-end">—</strong><small>每天最后一条打卡</small></div>
+      </div>
+      <div class="timing-grid">
+        <article class="chart-card">
+          <header class="chart-heading">
+            <h3>每日平均上下班时间</h3>
+            <div class="timing-legend"><span class="start">上班</span><span class="end">下班</span></div>
+          </header>
+          <canvas id="team-trend" class="time-canvas" tabindex="0" aria-label="团队每日平均上下班时间。用左右方向键选择日期。"></canvas>
+          <p class="chart-readout" id="team-trend-readout" aria-live="polite"></p>
+        </article>
+        <article class="chart-card">
+          <header class="chart-heading"><h3>打卡时段分布</h3><span class="chart-unit">次 / 小时</span></header>
+          <canvas id="team-histogram" class="time-canvas" tabindex="0" aria-label="打卡时段分布。用左右方向键选择时间。"></canvas>
+          <p class="chart-readout" id="team-histogram-readout" aria-live="polite"></p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <article class="panel">
+      <div class="panel-head"><div><div class="panel-title">@MONTH@ 月团队活跃度</div><div class="panel-desc">点击柱形查看当日明细。</div></div><div class="segmented" role="group" aria-label="活跃度指标"><button class="active" data-metric="active" type="button">有打卡人数</button><button data-metric="complete" type="button">完整记录人数</button></div></div>
+      <div class="panel-body"><div class="chart" id="activityChart" role="group" aria-label="@MONTH@ 月每日团队活跃度柱状图"></div><div class="chart-footer" id="chartDetail" aria-live="polite"></div></div>
+    </article>
+    <article class="panel story">
+
+      <h2>月度亮点</h2>
+
+      <div class="story-list">
+        <div class="story-item"><div class="story-icon">↗</div><div><b id="storyPeak">—</b><span>有打卡人数最多</span></div></div>
+        <div class="story-item"><div class="story-icon">✓</div><div><b id="storyComplete">—</b><span>完整打卡人数最多</span></div></div>
+        <div class="story-item"><div class="story-icon">◌</div><div><b id="storyLeaderGap">—</b><span>榜一与第二名的时长差</span></div></div>
+      </div>
+    </article>
+  </section>
+
+  <section class="panel" style="margin-bottom:16px">
+    <div class="panel-head"><div><div class="panel-title">上半月与下半月</div><div class="panel-desc">按自然日计算每日平均打卡人数，含周末。</div></div></div>
+    <div class="panel-body"><div class="compare-grid"><div class="compare-card"><div class="compare-label">上半月 · @MM@/01—@MM@/15</div><div class="compare-value" id="firstAvg">—</div><div class="compare-sub" id="firstSub">每日平均有打卡人数</div><div class="compare-bar"><div class="compare-fill" id="firstFill" style="width:0%"></div></div></div><div class="compare-card"><div class="compare-label">下半月 · @MM@/16—@MM@/@LAST_DAY@</div><div class="compare-value" id="secondAvg">—</div><div class="compare-sub" id="secondSub">每日平均有打卡人数</div><div class="compare-bar"><div class="compare-fill" id="secondFill" style="width:0%"></div></div></div></div></div>
+  </section>
+
+  <section class="panel ranking" id="members">
+    <div class="panel-head"><div><div class="panel-title">月度成员回顾</div><div class="panel-desc">工作日以北京时间 06:00 为日界线，周一至周五且月报标记为工作日，每天至少两条记录计 1 个有效打卡日。点击姓名查看个人曲线。</div></div><div class="ranking-tools"><input id="searchInput" class="search" type="search" aria-label="搜索成员姓名" placeholder="搜索成员姓名"><button class="sort-btn active" data-sort="hours" type="button">按时长</button><button class="sort-btn" data-sort="validDays" type="button">按有效天数</button></div></div>
+    <div class="heat-legend legend"><span class="legend-item"><i class="legend-dot full"></i>两条及以上</span><span class="legend-item"><i class="legend-dot partial"></i>单条记录</span><span class="legend-item"><i class="legend-dot"></i>未打卡</span></div><div class="table-wrap" tabindex="0" aria-label="成员排行表，可横向滚动"><table><thead><tr><th>排名</th><th>成员</th><th>总工作时长</th><th>有效打卡</th><th>工作日平均工时</th><th>@MONTH@ 月每日打卡</th></tr></thead><tbody id="rankingBody"></tbody></table></div>
+  </section>
+
+  <footer class="footer"><span>数据来源 <strong>得力云 @YEAR@ 年 @MONTH@ 月归档</strong></span><span></span></footer>
+</main>
+<dialog class="member-dialog" id="member-dialog" aria-labelledby="member-title">
+  <header class="member-head">
+    <div><h2 id="member-title"></h2><p>@YEAR@ 年 @MONTH@ 月 · 个人打卡分析</p></div>
+    <form method="dialog"><button class="close-detail" type="submit" autofocus>关闭<span aria-hidden="true"> ×</span></button></form>
+  </header>
+  <div class="member-body">
+    <div class="timing-kpis">
+      <div class="timing-kpi start"><span>平均上班</span><strong id="person-start">—</strong></div>
+      <div class="timing-kpi end"><span>平均下班</span><strong id="person-end">—</strong></div>
+      <div class="timing-kpi"><span>日均打卡跨度</span><strong id="person-duration">—</strong></div>
+    </div>
+    <p class="person-sample" id="person-sample"></p>
+    <section class="chart-card member-chart">
+      <header class="chart-heading">
+        <h3>每日上下班时间</h3>
+        <div class="timing-legend"><span class="start">上班</span><span class="end">下班</span><span class="single">单次</span><span class="mean">月均</span></div>
+      </header>
+      <canvas id="person-trend" class="time-canvas" tabindex="0" aria-label="个人每日上下班时间。虚线表示月均上班和下班时间。用左右方向键选择日期。"></canvas>
+    </section>
+    <section class="chart-card member-chart">
+      <header class="chart-heading"><h3>每日工时估算</h3><span class="chart-unit">小时</span></header>
+      <canvas id="person-duration-chart" class="time-canvas duration-canvas" tabindex="0" aria-label="个人每日工时柱状图。用左右方向键选择日期。"></canvas>
+    </section>
+    <p class="chart-readout person-readout" id="person-readout" aria-live="polite"></p>
+    <p class="timing-note">工时按首末打卡间隔估算（含中间休息）。仅有一条打卡的日期显示单次打卡点，工时留空。</p>
+  </div>
+</dialog>
+
+<script>
+const REPORT = /* REPORT_DATA */;
+
+const state = {metric: 'active', sort: 'hours', scope: 'work', query: '', selectedDay: null};
+const $ = id => document.getElementById(id);
+const esc = value => String(value).replace(/[&<>"']/g, c => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[c]));
+const formatHours = hours => hours.toLocaleString('zh-CN', {
+  minimumFractionDigits: 2, maximumFractionDigits: 2
+});
+const [winner, runnerUp] = REPORT.ranking;
+
+function peakFor(metric) {
+  const value = Math.max(...REPORT.calendar.map(day => day[metric]));
+  return {value, dates: REPORT.calendar.filter(day => day[metric] === value).map(day => day.date)};
+}
+
+function renderSummary() {
+  $('updatedAt').textContent = REPORT.fetched_at.replace('T', ' ').slice(0, 19);
+  $('winnerName').textContent = winner.name;
+  $('winnerHours').textContent = formatHours(winner.hours);
+  $('winnerDays').textContent = winner.validDays;
+  $('winnerNote').textContent = '按 @MONTH@ 月累计总工作时长排名';
+  $('totalHours').textContent = formatHours(REPORT.total_hours);
+  $('validDays').textContent = REPORT.valid_days;
+  $('validMembers').textContent = REPORT.ranking.filter(row => row.validDays > 0).length;
+  $('activeMembers').textContent = REPORT.active_members;
+  $('activeRate').textContent = Math.round(REPORT.active_members / REPORT.members * 100) + '%';
+  $('workdayAvg').textContent = REPORT.workday_average.toFixed(1);
+  const activePeak = peakFor('active');
+  const completePeak = peakFor('complete');
+  $('storyPeak').textContent = activePeak.dates.join('、') + ' · ' + activePeak.value + ' 人';
+  $('storyComplete').textContent = completePeak.dates.join('、') + ' · ' + completePeak.value + ' 人';
+  $('storyLeaderGap').textContent = runnerUp ? formatHours(winner.hours - runnerUp.hours) + ' 小时' : '—';
+}
+
+function showChartDetail() {
+  const selected = REPORT.calendar.find(day => day.key === state.selectedDay);
+  const metric = state.metric;
+  const peak = peakFor(metric);
+  const text = selected
+    ? selected.date + ' 周' + selected.day + ' · 有打卡 ' + selected.active + ' 人 · 两条及以上 ' + selected.complete + ' 人'
+    : '峰值 ' + peak.value + ' 人 · ' + peak.dates.join('、');
+  $('chartDetail').textContent = text;
+  $('activityChart').querySelectorAll('button').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.day === state.selectedDay));
+  });
+}
+
+function renderChart() {
+  const metric = state.metric;
+  const peak = Math.max(1, peakFor(metric).value);
+  const metricLabel = metric === 'active' ? '有打卡' : '两条及以上';
+  $('activityChart').innerHTML = REPORT.calendar.map(day => {
+    const label = day.date + ' 周' + day.day + ' · ' + metricLabel + ' ' + day[metric] + ' 人';
+    const height = Math.round(day[metric] / peak * 100);
+    const weekend = day.day === '六' || day.day === '日';
+    return '<button class="chart-col' + (weekend ? ' weekend' : '') +
+      '" type="button" data-day="' + day.key + '" aria-label="' + label + '" title="' + label +
+      '"><span class="chart-value">' + day[metric] + '</span><span class="chart-track">' +
+      '<span class="chart-bar" style="height:' + height + '%"></span></span><span class="chart-label">' +
+      day.date.slice(3) + '</span></button>';
+  }).join('');
+  showChartDetail();
+}
+
+function renderCompare() {
+  const halves = [REPORT.calendar.slice(0, 15), REPORT.calendar.slice(15)];
+  const totals = halves.map(days => days.reduce((sum, day) => sum + day.active, 0));
+  const averages = totals.map((total, index) => total / halves[index].length);
+  const max = Math.max(1, ...averages);
+  ['first', 'second'].forEach((id, index) => {
+    $(id + 'Avg').textContent = averages[index].toFixed(1) + ' 人/天';
+    $(id + 'Sub').textContent = '累计 ' + totals[index] + ' 人次有打卡';
+    $(id + 'Fill').style.width = (averages[index] / max * 100) + '%';
+  });
+}
+
+function heatmap(row) {
+  const cells = REPORT.calendar.map(day => {
+    const count = row.days[day.key];
+    const cls = count >= 2 ? 'full' : count === 1 ? 'partial' : '';
+    const label = count ? count + ' 条记录' : '未打卡';
+    return '<span class="cell ' + cls + '" title="' + day.date + ' 周' + day.day + ' · ' + label + '"></span>';
+  }).join('');
+  return '<div class="heat" role="img" aria-label="' + esc(row.name) + ' @MONTH@ 月每日打卡">' + cells + '</div>';
+}
+
+function renderRanking() {
+  const query = state.query.trim();
+  const rows = [...REPORT.ranking];
+  if (state.sort === 'validDays') rows.sort((a, b) => b.validDays - a.validDays || b.hours - a.hours);
+  const matches = rows.map((row, index) => ({row, rank: index + 1}))
+    .filter(({row}) => row.name.includes(query));
+  if (!matches.length) {
+    $('rankingBody').innerHTML = '<tr><td colspan="6" class="empty">没有找到匹配的成员</td></tr>';
+    return;
+  }
+  $('rankingBody').innerHTML = matches.map(({row, rank}) => {
+    const isTop = rank === 1 && state.sort === 'hours';
+    const width = Math.round(row.hours / Math.max(winner.hours, 0.01) * 116);
+    const average = row.validDays ? row.average.toFixed(1) + ' 小时/天' : '—';
+    return '<tr class="' + (isTop ? 'top-row' : '') + '"><td class="rank">' + rank +
+      '</td><td class="member"><button class="person-link" type="button" data-member="' +
+      REPORT.ranking.indexOf(row) + '" aria-haspopup="dialog">' + esc(row.name) +
+      '</button></td><td><div class="hours">' +
+      '<span class="hours-bar" style="width:' + width + 'px"></span>' + formatHours(row.hours) +
+      ' 小时</div></td><td>' + row.validDays + ' 天</td><td>' + average + '</td><td>' +
+      heatmap(row) + '</td></tr>';
+  }).join('');
+}
+
+function bindGroup(attribute, key, render) {
+  const buttons = document.querySelectorAll('[data-' + attribute + ']');
+  buttons.forEach(button => {
+    const update = () => {
+      const active = button.dataset[attribute] === state[key];
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    };
+    update();
+    button.addEventListener('click', () => {
+      state[key] = button.dataset[attribute];
+      buttons.forEach(item => {
+        const active = item === button;
+        item.classList.toggle('active', active);
+        item.setAttribute('aria-pressed', String(active));
+      });
+      render();
+    });
+  });
+}
+renderSummary();
+renderChart();
+renderCompare();
+renderRanking();
+bindGroup('metric', 'metric', renderChart);
+bindGroup('sort', 'sort', renderRanking);
+$('activityChart').addEventListener('click', event => {
+  const button = event.target.closest('[data-day]');
+  if (!button) return;
+  state.selectedDay = state.selectedDay === button.dataset.day ? null : button.dataset.day;
+  showChartDetail();
+});
+$('searchInput').addEventListener('input', event => {
+  state.query = event.target.value;
+  renderRanking();
+});
+const INK = {start:'#56dcff', end:'#b08fff', single:'#ffcc68', bar:'#7083f5'};
+const CLOCK_TICKS = [6, 12, 18, 24, 30].map(hour => hour * 60);
+const DURATION_TICKS = [0, 6, 12, 18, 24];
+const pad = n => String(n).padStart(2, '0');
+const hourLabel = hour => (hour >= 24 ? '次日 ' : '') + pad(hour % 24) + ':00';
+const averageOf = list => list.length ? list.reduce((sum, value) => sum + value, 0) / list.length : null;
+const clockLabel = value => {
+  if (value === null) return '—';
+  const minute = Math.round(value);
+  return (minute >= 1440 ? '次日 ' : '') + pad(Math.floor(minute / 60) % 24) + ':' + pad(minute % 60);
+};
+const hoursLabel = value => value === null ? '—' : value.toFixed(1) + ' 小时';
+const workday = date => !['六', '日'].includes(date.day) && date.workday;
+const countRange = (values, steps = 4) => {
+  const high = Math.max(1, ...values);
+  const unit = Math.max(1, Math.ceil(high / steps));
+  return Array.from({length:steps + 1}, (_, i) => i * unit);
+};
+const dates = REPORT.calendar.map(day => day.date.slice(3));
+const weekends = REPORT.calendar.map(day => ['六','日'].includes(day.day));
+const charts = new Map();
+const resizeCharts = new ResizeObserver(entries => {
+  for (const {target} of entries) drawTimeChart(target);
+});
+
+function setChart(id, config) {
+  const canvas = $(id);
+  if (!charts.has(canvas)) {
+    resizeCharts.observe(canvas);
+    const choose = event => {
+      const chart = charts.get(canvas);
+      if (!chart.layout) return;
+      const {left, slot} = chart.layout;
+      const index = Math.floor((event.clientX - canvas.getBoundingClientRect().left - left) / slot);
+      if (index >= 0 && index < chart.labels.length) chart.select(index);
+    };
+    canvas.addEventListener('pointermove', event => {
+      if (event.pointerType === 'mouse') choose(event);
+    });
+    canvas.addEventListener('click', choose);
+    canvas.addEventListener('keydown', event => {
+      const chart = charts.get(canvas);
+      if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      const index = (chart.selected ?? 0) + (event.key === 'ArrowLeft' ? -1 : 1);
+      chart.select(Math.min(chart.labels.length - 1, Math.max(0, index)));
+    });
+  }
+  charts.set(canvas, config);
+  drawTimeChart(canvas);
+}
+
+function drawTimeChart(canvas) {
+  const chart = charts.get(canvas);
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (!chart || !width || !height) return;
+  const ratio = window.devicePixelRatio || 1;
+  const pixelWidth = Math.round(width * ratio);
+  const pixelHeight = Math.round(height * ratio);
+  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  const {ticks, labels, tickText, selected, shaded, series, referenceLines = []} = chart;
+  const bottom = height - 24;
+  const top = 12;
+  const left = chart.clock || chart.alignDates ? 66 : 34;
+  const right = width - 9;
+  const slot = (right - left) / labels.length;
+  chart.layout = {left, slot};
+  const yMin = ticks[0];
+  const yMax = ticks[ticks.length - 1];
+  const x = i => left + slot * (i + 0.5);
+  const [yStart, yEnd] = chart.clock ? [top, bottom] : [bottom, top];
+  const y = value => yStart + (yEnd - yStart) * (value - yMin) / (yMax - yMin);
+
+  ctx.fillStyle = 'rgba(143,166,202,.07)';
+  shaded?.forEach((mark, index) => {
+    if (mark) ctx.fillRect(left + index * slot, top, slot, bottom - top);
+  });
+  if (selected !== null) {
+    ctx.fillStyle = 'rgba(86,220,255,.12)';
+    ctx.fillRect(left + selected * slot, top, slot, bottom - top);
+  }
+  ctx.font = '11px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'right';
+  for (const tick of ticks) {
+    const ordinate = y(tick);
+    ctx.strokeStyle = 'rgba(157,188,229,.17)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(left, ordinate);
+    ctx.lineTo(right, ordinate);
+    ctx.stroke();
+    ctx.fillStyle = '#a3b6d3';
+    ctx.fillText(tickText(tick), left - 6, ordinate);
+  }
+  ctx.textAlign = 'center';
+  const desired = Math.max(3, Math.floor((right - left) / 36));
+  const stride = Math.ceil(labels.length / desired);
+  labels.forEach((label, index) => {
+    if (index % stride !== 0 || (index !== labels.length - 1 && index + stride / 2 > labels.length - 1)) return;
+    ctx.fillStyle = '#a3b6d3';
+    ctx.fillText(label, x(index), height - 10);
+  });
+  if ((labels.length - 1) % stride !== 0) ctx.fillText(labels.at(-1), x(labels.length - 1), height - 10);
+
+  ctx.save();
+  ctx.setLineDash([6, 4]);
+  ctx.lineWidth = 1.5;
+  ctx.globalAlpha = 0.85;
+  for (const {value, color} of referenceLines) {
+    const ordinate = y(value);
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(left, ordinate);
+    ctx.lineTo(right, ordinate);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  for (const {values, color, type} of series) {
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    if (type === 'line') {
+      ctx.beginPath();
+      let previous = null;
+      values.forEach((value, index) => {
+        if (value !== null) {
+          if (previous === null) ctx.moveTo(x(index), y(value));
+          else ctx.lineTo(x(index), y(value));
+        }
+        previous = value;
+      });
+      ctx.stroke();
+    }
+    values.forEach((value, index) => {
+      if (value === null) return;
+      const chosen = index === selected;
+      if (type === 'bar') {
+        const barWidth = Math.max(2, slot * .68);
+        ctx.fillStyle = chosen ? INK.start : color;
+        ctx.fillRect(x(index) - barWidth / 2, y(value), barWidth, bottom - y(value));
+      } else {
+        ctx.beginPath();
+        ctx.arc(x(index), y(value), chosen ? 4.4 : 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  }
+}
+
+function highlightChart(id, index) {
+  const canvas = $(id);
+  const chart = charts.get(canvas);
+  if (chart.selected === index) return;
+  chart.selected = index;
+  drawTimeChart(canvas);
+}
+
+function endpointsSeries(start, end) {
+  return [
+    {values:start, color:INK.start, type:'line'},
+    {values:end, color:INK.end, type:'line'}
+  ];
+}
+
+function renderTeamTiming() {
+  const timeline = REPORT.calendar.map((date, index) => {
+    if (state.scope === 'work' && !workday(date)) return null;
+    const pairs = REPORT.ranking.map(row => row.clock[index]).filter(day => day?.length === 2);
+    return {date, pairs, start:averageOf(pairs.map(day => day[0])), end:averageOf(pairs.map(day => day[1]))};
+  });
+  const included = timeline.filter(Boolean);
+  const pairs = included.flatMap(day => day.pairs);
+  const histogram = Array(24).fill(0);
+  let punchCount = 0;
+  let minuteTotal = 0;
+  for (const {date} of included) {
+    punchCount += date.records;
+    minuteTotal += date.minuteTotal;
+    date.histogram.forEach((count, index) => histogram[index] += count);
+  }
+  $('team-clock').textContent = clockLabel(punchCount ? minuteTotal / punchCount : null);
+  $('team-clock-count').textContent = '按 ' + punchCount + ' 条打卡计算';
+  $('team-start').textContent = clockLabel(averageOf(pairs.map(day => day[0])));
+  $('team-end').textContent = clockLabel(averageOf(pairs.map(day => day[1])));
+  $('team-pair-count').textContent = pairs.length + ' 人天有首末打卡';
+
+  const series = endpointsSeries(timeline.map(day => day?.start ?? null), timeline.map(day => day?.end ?? null));
+  const defaultDay = timeline.findLastIndex(day => day?.pairs.length);
+  const showDay = index => {
+    highlightChart('team-trend', index);
+    const day = timeline[index];
+    const date = REPORT.calendar[index].date;
+    if (!day) $('team-trend-readout').textContent = date + ' · 非工作日';
+    else if (!day.pairs.length) $('team-trend-readout').textContent = date + ' · 无首末打卡配对';
+    else $('team-trend-readout').textContent = date + ' · 上班 ' + clockLabel(day.start) +
+      ' · 下班 ' + clockLabel(day.end) + ' · ' + day.pairs.length + ' 人';
+  };
+  setChart('team-trend', {labels:dates, ticks:CLOCK_TICKS, tickText:clockLabel, clock:true,
+    selected:null, series, shaded:weekends, select:showDay});
+  if (defaultDay >= 0) showDay(defaultDay);
+  else $('team-trend-readout').textContent = '所选范围没有首末打卡配对。';
+
+  const peak = histogram.indexOf(Math.max(...histogram));
+  const showHour = index => {
+    highlightChart('team-histogram', index);
+    const hour = index + 6;
+    $('team-histogram-readout').textContent = hourLabel(hour) + '–' + hourLabel(hour + 1) + ' · ' + histogram[index] + ' 次';
+  };
+  setChart('team-histogram', {labels:histogram.map((_, index) => pad((index + 6) % 24)),
+    ticks:countRange(histogram), tickText:String, selected:null,
+    series:[{values:histogram, color:INK.bar, type:'bar'}], select:showHour});
+  showHour(peak);
+}
+
+function openMember(row) {
+  const dialog = $('member-dialog');
+  const days = row.clock;
+  const pairs = days.filter(day => day?.length === 2);
+  const singles = days.filter(day => day?.length === 1).length;
+  const durations = days.map(day => day?.length === 2 ? (day[1] - day[0]) / 60 : null);
+  const meanStart = averageOf(pairs.map(day => day[0]));
+  const meanEnd = averageOf(pairs.map(day => day[1]));
+  const referenceLines = pairs.length ? [
+    {value:meanStart, color:INK.start},
+    {value:meanEnd, color:INK.end}
+  ] : [];
+  $('member-title').textContent = row.name;
+  $('person-start').textContent = clockLabel(meanStart);
+  $('person-end').textContent = clockLabel(meanEnd);
+  $('person-duration').textContent = hoursLabel(averageOf(durations.filter(value => value !== null)));
+  $('person-sample').textContent = pairs.length + ' 天有首末打卡 · ' + singles + ' 天单次打卡 · 含周末';
+  const series = endpointsSeries(days.map(day => day?.length === 2 ? day[0] : null), days.map(day => day?.[1] ?? null));
+  series.push({values:days.map(day => day?.length === 1 ? day[0] : null), color:INK.single, type:'dot'});
+
+  const select = index => {
+    highlightChart('person-trend', index);
+    highlightChart('person-duration-chart', index);
+    const day = days[index];
+    let text = REPORT.calendar[index].date + ' · ';
+    if (!day) text += '无打卡记录';
+    else if (day.length === 1) text += '单次打卡 ' + clockLabel(day[0]);
+    else text += '上班 ' + clockLabel(day[0]) + ' · 下班 ' + clockLabel(day[1]) + ' · 约 ' + hoursLabel(durations[index]);
+    $('person-readout').textContent = text;
+  };
+  dialog.showModal();
+  dialog.scrollTop = 0;
+  setChart('person-trend', {labels:dates, ticks:CLOCK_TICKS, tickText:clockLabel, clock:true,
+    selected:null, shaded:weekends, series, referenceLines, select});
+  setChart('person-duration-chart', {labels:dates, ticks:DURATION_TICKS, tickText:String, alignDates:true,
+    selected:null, shaded:weekends, series:[{values:durations, color:INK.bar, type:'bar'}], select});
+  const latestRecord = days.findLastIndex(Boolean);
+  if (latestRecord >= 0) select(latestRecord);
+  else $('person-readout').textContent = '该成员本月无打卡记录。';
+}
+
+$('rankingBody').addEventListener('click', event => {
+  const button = event.target.closest('[data-member]');
+  if (button) openMember(REPORT.ranking[Number(button.dataset.member)]);
+});
+bindGroup('scope', 'scope', renderTeamTiming);
+renderTeamTiming();
+
+</script>
+</body>
+</html>

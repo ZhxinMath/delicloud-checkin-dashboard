@@ -1,0 +1,13 @@
+[Unit]
+Description=Archive Delicloud monthly review (%i)
+StartLimitIntervalSec=30min
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/delicloud-job/monthly-review
+ExecStart=%h/delicloud-job/venv311/bin/python %h/delicloud-job/monthly-review/archive_month_review.py %i
+Restart=on-failure
+RestartSec=5min
+TimeoutStartSec=3min
+UMask=0077

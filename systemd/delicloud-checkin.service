@@ -1,0 +1,14 @@
+[Unit]
+Description=Delicloud monthly check-in Flask dashboard
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/delicloud-job/checkin-dashboard
+ExecStart=%h/delicloud-job/venv311/bin/python %h/delicloud-job/checkin-dashboard/app.py
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

@@ -35,7 +35,8 @@ const checkinAchievements = (() => {
           for (let i = 0; i < count; i++) events.push({day:fallback, hour:null, ts:null});
         }
       }
-      return {name:row.member_name || row.name || '未命名成员', working_time:Number(row.working_time || 0),
+      return {name:row.member_name || row.name || '未命名成员', memberId:row.member_id,
+        working_time:Number(row.working_time || 0),
         workday_hours:row.workday_hours, events};
     });
     const fetched_at = raw.fetched_at || new Date().toISOString();
@@ -112,7 +113,7 @@ const checkinAchievements = (() => {
       }
       const partialWorkdayKeys = [...groups].filter(([day, events]) => byDay.get(day).workday && events.length === 1)
         .map(([day]) => day);
-      return {sourceIndex, name:row.name, hours:row.working_time || 0, workdayHours:knownDuration / HOUR,
+      return {sourceIndex, name:row.name, memberId:row.memberId, hours:row.working_time || 0, workdayHours:knownDuration / HOUR,
         avg:averageDuration === null ? null : averageDuration / HOUR, averageDuration, validDays, valid, workValid,
         partialWorkdayKeys, events:row.events || []};
     });
@@ -120,10 +121,11 @@ const checkinAchievements = (() => {
     const calendarDays = heatDays.filter(day => day.workday);
     const memberInventory = report.month >= achievementRulesStart ? updatedMemberAchievements : achievements;
     const teamInventory = report.month >= achievementRulesStart ? updatedTeamAchievements : teamAchievements;
-    if (withAchievements) awardMemberAchievements(rows, days, period, calendarDays, memberInventory);
+    const memberCompletion = withAchievements ? awardMemberAchievements(rows, days, period, calendarDays, memberInventory) : null;
     const collective = withAchievements ? collectiveAchievements(rows, days, period, calendarDays.length, teamInventory) : null;
-    return {reportDay, monthStart, rows, dist, days, heatDays, memberInventory, teamInventory, teamAwards:collective?.awards ?? [],
-      teamProgress:collective?.profile, settlementDay:period.closed ? period.monthCloseDay : null};
+    return {reportDay, monthStart, month:report.month, rows, dist, days, heatDays, memberInventory, teamInventory, teamAwards:collective?.awards ?? [],
+      memberCompletion, teamCompletion:collective?.completion, teamProgress:collective?.profile,
+      settlementDay:period.closed ? period.monthCloseDay : null};
   }
 
   function summarizeArchive(archive, year) {
@@ -137,6 +139,7 @@ const checkinAchievements = (() => {
     // Review data already has punches grouped by the same 06:00 day boundary.
     const rows = archive.ranking.map(row => ({
       name:row.name,
+      member_id:row.member_id,
       working_time:row.hours,
       events:row.clock.flatMap((punches, index) => {
         const {key, midnight} = calendar[index];
@@ -276,6 +279,7 @@ const checkinAchievements = (() => {
   for (const [group, items] of [['member', achievements], ['team', teamAchievements]]) {
     for (const item of items) {
       const key = `${group}|${item.category}|${item.metric}|${item.threshold}`;
+      item.id = key;
       const local = window.checkinAchievementTheme?.[key];
       if (local) {
         item.name = local.name;
@@ -537,6 +541,10 @@ const checkinAchievements = (() => {
     return {day:period.monthCloseDay, time:period.monthClose, settlement:true};
   }
 
+  function achievementDay(stamp) {
+    return stamp.time === null ? stamp.day : dayInChina(stamp.time - 6 * HOUR);
+  }
+
   function stampTime(stamp) {
     return stamp.time ?? Date.parse(stamp.day + 'T23:59:59+08:00');
   }
@@ -580,25 +588,55 @@ const checkinAchievements = (() => {
       tiedLeaders:Boolean(participants.length >= 2 && ties(participants[1], participants[0]))
     };
     const teamDayGoals = inventory.filter(item => item.metric === 'teamDayCount');
-    for (const row of rows) memberAchievements(row, days, period, team, calendarDays, inventory, teamDayGoals);
+    const completion = new Map();
+    for (const row of rows) {
+      memberAchievements(row, days, period, team, calendarDays, inventory, teamDayGoals);
+      for (const item of new Set(row.achievements.map(award => award.item))) {
+        completion.set(item, (completion.get(item) ?? 0) + 1);
+      }
+    }
+    return completion;
   }
 
-  function largestWindow(times) {
-    times.sort((a, b) => a - b);
+  function largestWindowBounds(sortedTimes) {
     let left = 0;
-    let largest = 0;
-    for (const [right, time] of times.entries()) {
-      while (time - times[left] > 15 * 60_000) left++;
-      largest = Math.max(largest, right - left + 1);
+    let start = 0;
+    let count = 0;
+    for (const [right, time] of sortedTimes.entries()) {
+      while (time - sortedTimes[left] > 15 * 60_000) left++;
+      if (right - left + 1 > count) {
+        start = left;
+        count = right - left + 1;
+      }
     }
-    return largest;
+    return {start, count};
   }
 
   function collectiveAchievements(rows, days, period, calendarCount, inventory) {
     const history = new Map();
-    function record(metric, value, stamp) {
+    function record(metric, value, stamp, participants = []) {
       if (!history.has(metric)) history.set(metric, []);
-      history.get(metric).push({value, stamp});
+      history.get(metric).push({value, stamp, participants});
+    }
+
+    function recordWindow(metric, punches, stamp) {
+      punches.sort((a, b) => a.time - b.time);
+      const minimum = inventory.find(item => item.metric === metric).threshold;
+      const participants = new Set();
+      let left = 0;
+      let includedThrough = -1;
+      let count = 0;
+      for (const [right, {time}] of punches.entries()) {
+        while (time - punches[left].time > 15 * 60_000) left++;
+        const size = right - left + 1;
+        count = Math.max(count, size);
+        if (size < minimum) continue;
+        for (let index = Math.max(left, includedThrough + 1); index <= right; index++) {
+          participants.add(punches[index].row);
+        }
+        includedThrough = right;
+      }
+      record(metric, count, stamp, participants);
     }
 
     const recordsByDay = new Map(days.map(day => [day.key, []]));
@@ -616,13 +654,15 @@ const checkinAchievements = (() => {
     const attendanceByMember = new Map();
     let regulars = 0;
     let streak = 0;
+    const streakMembers = new Set();
     let personDays = 0;
     const workdays = days.filter(day => day.workday);
     for (const day of days) {
       const entries = recordsByDay.get(day.key);
+      const participants = entries.map(({row}) => row);
       const stamp = {day:day.key, time:null};
       if (!day.workday) {
-        record('rest', entries.length, stamp);
+        record('rest', entries.length, stamp, participants);
         continue;
       }
 
@@ -638,73 +678,90 @@ const checkinAchievements = (() => {
       for (const item of attendanceGoals) {
         if (count < item.attendanceMinimum) continue;
         const metric = achievementMetric(item);
-        record(metric, (history.get(metric)?.length ?? 0) + 1, stamp);
+        record(metric, (history.get(metric)?.length ?? 0) + 1, stamp, participants);
       }
-      streak = count >= (streakGoal?.attendanceMinimum ?? 5) ? streak + 1 : 0;
+      if (count >= (streakGoal?.attendanceMinimum ?? 5)) {
+        streak++;
+        for (const row of participants) streakMembers.add(row);
+      } else {
+        streak = 0;
+        streakMembers.clear();
+      }
       personDays += count;
-      record('attendance', count, stamp);
-      if (day.date.getDay() === 2) record('tuesday', count, stamp);
-      record('people', attendees.size, stamp);
-      record(streakGoal?.metric ?? 'streak', streak, stamp);
-      if (regularsGoal) record('regulars', regulars, stamp);
-      record('personDays', personDays, stamp);
-      if (day.key < period.effectiveDay && !partialDays.has(day.key)) record('clean', count, stamp);
+      record('attendance', count, stamp, participants);
+      if (day.date.getDay() === 2) record('tuesday', count, stamp, participants);
+      record('people', attendees.size, stamp, participants);
+      record(streakGoal?.metric ?? 'streak', streak, stamp, [...streakMembers]);
+      if (regularsGoal) record('regulars', regulars, stamp,
+        participants.filter(row => attendanceByMember.get(row) === regularsGoal.minimumDays));
+      record('personDays', personDays, stamp, participants);
+      if (day.key < period.effectiveDay && !partialDays.has(day.key)) record('clean', count, stamp, participants);
 
       const starts = [];
       const ends = [];
       const midnight = Date.parse(day.key + 'T00:00:00+08:00');
-      let lunch = 0;
-      let evening = 0;
-      let night = 0;
-      let steady = 0;
-      for (const {entry} of entries) {
-        if (entry.duration >= 7 * HOUR && entry.duration <= 9 * HOUR) steady++;
+      const lunch = [];
+      const evening = [];
+      const night = [];
+      const steady = [];
+      for (const {row, entry} of entries) {
+        if (entry.duration >= 7 * HOUR && entry.duration <= 9 * HOUR) steady.push(row);
         if (!entry.events.every(hasTime)) continue;
         const [start, end] = entry.events.map(event => Number(event.ts));
-        starts.push(start);
-        ends.push(end);
+        starts.push({time:start, row});
+        ends.push({time:end, row});
         const first = (start - midnight) / HOUR;
         const last = (end - midnight) / HOUR;
-        if (first >= 12 && first < 14) lunch++;
-        if (last >= 17.5 && last < 18.5) evening++;
-        if (last >= 22 && last < 30) night++;
+        if (first >= 12 && first < 14) lunch.push(row);
+        if (last >= 17.5 && last < 18.5) evening.push(row);
+        if (last >= 22 && last < 30) night.push(row);
       }
-      record('startTogether', largestWindow(starts), stamp);
-      record('endTogether', largestWindow(ends), stamp);
-      record('lunch', lunch, stamp);
-      record('evening', evening, stamp);
-      record('night', night, stamp);
-      record('steady', steady, stamp);
+      recordWindow('startTogether', starts, stamp);
+      recordWindow('endTogether', ends, stamp);
+      for (const [metric, people] of Object.entries({lunch, evening, night, steady})) {
+        record(metric, people.length, stamp, people);
+      }
     }
 
     const teamHours = rows.reduce((sum, row) => sum + row.hours, 0);
     record('reportedHours', Math.round(teamHours * HOUR) / HOUR,
-      {day:period.snapshotDay, time:period.snapshot, confirmed:true});
+      {day:period.snapshotDay, time:period.snapshot, confirmed:true}, rows.filter(row => row.hours > 0));
     const activeCount = rows.filter(row => row.validDays > 0 || row.partialWorkdayKeys.length > 0).length;
-    const tenDays = rows.filter(row => row.validDays >= 10).length;
+    const tenDayMembers = rows.filter(row => row.validDays >= 10);
+    const tenDays = tenDayMembers.length;
     const fullDays = workdays.filter(day => day.members >= 5).length;
-    const coverageMembers = coverageGoal ? rows.filter(row => row.validDays >= coverageGoal.minimumDays).length : 0;
+    const coveredMembers = coverageGoal ? rows.filter(row => row.validDays >= coverageGoal.minimumDays) : [];
+    const coverageMembers = coveredMembers.length;
     if (period.closed) {
       const stamp = monthSettlementStamp(period);
       if (coverageGoal) {
         const coverage = activeCount >= coverageGoal.minimumParticipants ? coverageMembers * 100 / activeCount : 0;
-        record('nobodyLeftCoverage', coverage, stamp);
+        record('nobodyLeftCoverage', coverage, stamp, coveredMembers);
       } else {
-        record('nobodyLeft', activeCount >= 5 && attendees.size === activeCount, stamp);
+        record('nobodyLeft', activeCount >= 5 && attendees.size === activeCount, stamp, attendees);
       }
-      record('everyDay', workdays.length > 0 && fullDays === workdays.length, stamp);
-      record('tenDays', tenDays, stamp);
-      record('teamLegend', personDays >= 200 && tenDays >= 8, stamp);
+      record('everyDay', workdays.length > 0 && fullDays === workdays.length, stamp, attendees);
+      record('tenDays', tenDays, stamp, tenDayMembers);
+      record('teamLegend', personDays >= 200 && tenDays >= 8, stamp, attendees);
     }
 
+    const completion = new Map();
     const awards = inventory.flatMap(item => {
-      const crossing = history.get(achievementMetric(item))?.find(({value}) => item.metric === 'reportedHours'
+      const points = history.get(achievementMetric(item)) ?? [];
+      const qualifying = points.filter(({value}) => item.metric === 'reportedHours'
         ? value > item.threshold : value >= item.threshold);
-      return crossing ? [{item, stamp:crossing.stamp}] : [];
+      if (!qualifying.length) return [];
+      const contributorsMustQualify = dailyMemberCounts.has(item.metric) || item.metric === 'streak' || item.metric === 'teamStreak';
+      const participants = new Set();
+      for (const point of contributorsMustQualify ? qualifying : points) {
+        for (const row of point.participants) participants.add(row);
+      }
+      completion.set(item, participants.size);
+      return [{item, stamp:qualifying[0].stamp}];
     }).sort((a,b) => stampTime(b.stamp) - stampTime(a.stamp));
     const best = Object.fromEntries([...history].map(([metric, points]) => [metric, Math.max(...points.map(point => point.value))]));
     const profile = {best, calendarCount, fullDays, activeCount, attendees:attendees.size, tenDays, personDays, coverageMembers, closed:period.closed};
-    return {awards, profile};
+    return {awards, profile, completion};
   }
 
   function achievementBadge(item) {
@@ -728,21 +785,307 @@ const checkinAchievements = (() => {
     return `<p class="achievement-source">${[`《${esc(game)}》`, ...links].join(' · ')}</p>`;
   }
 
+  const historyRequests = new Map();
+
+  async function loadHistory(includeAll) {
+    if (!historyRequests.has(includeAll)) {
+      const url = '/api/achievement-history' + (includeAll ? '?include_all=1' : '');
+      const request = fetch(url, {cache:'no-store'}).then(async response => {
+        if (!response.ok) throw new Error('无法读取成就历史');
+        return (await response.json()).map(raw => summarize(normalize(raw, includeAll)));
+      }).catch(() => {
+        historyRequests.delete(includeAll);
+        return null;
+      });
+      historyRequests.set(includeAll, request);
+    }
+    return historyRequests.get(includeAll);
+  }
+
+  function monthNumber(month) {
+    const [year, number] = month.split('-').map(Number);
+    return year * 12 + number - 1;
+  }
+
+  function memberKey(row) {
+    return row.memberId != null && row.memberId !== '' ? `id:${row.memberId}` : `name:${row.name}`;
+  }
+
+  function achievementHistory(summary, pastMonths, member) {
+    const earnedMonths = new Map();
+    for (const past of (pastMonths ?? [])) {
+      if (past.month >= summary.month) continue;
+      const awards = member
+        ? past.rows.find(row => memberKey(row) === memberKey(member))?.achievements
+        : past.teamAwards;
+      for (const {item} of (awards ?? [])) {
+        if (!earnedMonths.has(item.id)) earnedMonths.set(item.id, new Set());
+        earnedMonths.get(item.id).add(monthNumber(past.month));
+      }
+    }
+    return earnedMonths;
+  }
+
+  function monthlyRecord(item, achieved) {
+    if (selected.team || !selected.historyAvailable) return '';
+    const months = selected.earnedMonths.get(item.id);
+    const total = (months?.size ?? 0) + Number(achieved);
+    if (!total) return '';
+    let consecutive = Number(achieved);
+    for (let month = selected.month - 1; achieved && months?.has(month); month--) consecutive++;
+    let label = `累计达成 ${total} 次`;
+    if (achieved && total === 1) label = '第一次达成';
+    if (consecutive >= 2) {
+      label = `连续${consecutive === 2 ? '两' : consecutive}个月达成`;
+      if (total !== consecutive) label += ` · 累计 ${total} 次`;
+    }
+    return `<span class="achievement-month-record" title="按已有月报归档统计">${label}</span>`;
+  }
+
+  const completionPercent = new Intl.NumberFormat('zh-CN', {style:'percent', maximumFractionDigits:1});
+
+  function completionMarkup(count, total, team = false) {
+    const status = total ? `${count} / ${total} 人${team ? '参与达成' : '已解锁'}` : '暂无成员数据';
+    return `<span class="achievement-completion">本月 ${status}${total ? ` · <strong>${completionPercent.format(count / total)}</strong>` : ''}</span>`;
+  }
+
+  function itemCompletion(item, {counts, total}, team) {
+    return completionMarkup(counts.get(item) ?? 0, total, team);
+  }
+
+  function createHomeExtras(weekendCard) {
+    const MINUTE = 60_000;
+    const clock = new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
+    const weekday = new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai', weekday:'long'});
+    const bingoIds = [
+      'team|集体作息|startTogether|4', 'team|组队打卡|tuesday|8', 'team|特殊场面|endTogether|5',
+      'team|组队打卡|attendance|8', 'team|团队里程|personDays|100', 'team|特殊场面|night|3',
+      'team|特殊场面|rest|3', 'team|团队里程|streak|5', 'team|月结挑战|teamLegend|1'
+    ];
+    const bingoLines = [[0,1,2], [3,4,5], [6,7,8], [0,3,6], [1,4,7], [2,5,8], [0,4,8], [2,4,6]];
+    const bingoTab = '<button data-view="bingo" type="button" aria-controls="achievementBingo" aria-pressed="false" hidden>本月宾果</button>';
+    const bingoPanel = `<section id="achievementBingo" class="achievement-bingo" aria-labelledby="bingoTitle" hidden>
+      <div class="bingo-head"><h3 id="bingoTitle">本月成就宾果</h3><span id="bingoProgress" aria-live="polite"></span></div>
+      <p class="bingo-note">集齐一横、一竖或一条斜线即可连成宾果。</p>
+      <div class="bingo-grid" id="bingoBoard"></div>
+      <div id="bingoDetail" class="bingo-detail" aria-live="polite"></div>
+    </section>`;
+    const eggPanel = `<section id="achievementEggCatalog" class="egg-catalog" aria-labelledby="achievementEggsTitle" hidden>
+      <div class="egg-head"><h3 id="achievementEggsTitle">隐藏彩蛋</h3><span id="achievementEggProgress"></span></div>
+      <div id="achievementDialogEggs" class="egg-list"></div>
+    </section>`;
+    document.body.insertAdjacentHTML('beforeend', `<dialog class="achievement-dialog achievement-detail-dialog" id="achievementDetailDialog" aria-labelledby="achievementDetailTitle">
+      <header class="achievement-head"><div class="achievement-identity"><p id="achievementDetailDate"></p><h2 id="achievementDetailTitle"></h2></div>
+      <form method="dialog"><button class="achievement-close" type="submit" aria-label="关闭详情" autofocus>×</button></form></header>
+      <div id="achievementDetailContent" class="achievement-content"></div>
+    </dialog>`);
+
+    let activeCell = 0;
+    let board = [];
+    let awards = new Map();
+    let completion;
+    let shared = new Map();
+    let recordsByDay = new Map();
+    let eggRotation;
+    const dayStart = day => Date.parse(day + 'T06:00:00+08:00');
+    const shortDate = day => `${Number(day.slice(5,7))} 月 ${Number(day.slice(8,10))} 日`;
+    const clockLabel = (time, day) => `${clock.format(time)}${dayInChina(time) > day ? '（次日）' : ''}`;
+    const timeLabel = (time, day) => `<time datetime="${new Date(time).toISOString()}">${clockLabel(time, day)}</time>`;
+    const today = () => dayInChina(Date.now() - 6 * HOUR);
+
+    function update(summary, report) {
+      activeCell = 0;
+      const inventory = new Map(summary.teamInventory.map(item => [item.id, item]));
+      board = bingoIds.map(id => inventory.get(id)).filter(Boolean);
+      awards = new Map(summary.teamAwards.map(award => [award.item, award.stamp]));
+      completion = {counts:summary.teamCompletion, total:summary.rows.length};
+      shared = new Map();
+      recordsByDay = new Map();
+      const byName = (day, item) => {
+        if (!shared.has(day)) shared.set(day, new Map());
+        const items = shared.get(day);
+        if (!items.has(item)) items.set(item, []);
+        return items.get(item);
+      };
+      for (const row of summary.rows) {
+        for (const {item, stamp} of row.achievements) {
+          byName(achievementDay(stamp), item.name).push({name:row.name, stamp});
+        }
+        const punchesByDay = new Map();
+        for (const event of row.events) {
+          if (!event.day || event.day > report.effectiveDay) continue;
+          if (hasTime(event) && report.snapshot !== null && Number(event.ts) > report.snapshot) continue;
+          if (!punchesByDay.has(event.day)) punchesByDay.set(event.day, []);
+          punchesByDay.get(event.day).push(event);
+        }
+        for (const [day, events] of punchesByDay) {
+          const times = events.filter(hasTime).map(event => Number(event.ts)).sort((a,b) => a-b);
+          if (!recordsByDay.has(day)) recordsByDay.set(day, []);
+          recordsByDay.get(day).push({name:row.name, start:times[0] ?? null,
+            end:times.length >= 2 ? times.at(-1) : null, complete:events.length >= 2});
+        }
+      }
+      eggRotation = report.eggRotation;
+      renderWeekend(summary.rows.length > 0, report);
+      if ($('achievementBingo') && !$('achievementBingo').hidden) renderBingo();
+    }
+
+    function renderWeekend(hasMembers, report) {
+      const monday = today();
+      const isMonday = new Date(monday + 'T12:00:00Z').getUTCDay() === 1;
+      const saturday = dayInChina(dayStart(monday) - 48 * HOUR);
+      const sunday = dayInChina(dayStart(monday) - 24 * HOUR);
+      const covered = report.snapshot !== null && report.snapshot >= dayStart(monday)
+        && [saturday, sunday].every(day => Object.hasOwn(report.workdays, day));
+      const show = hasMembers && isMonday && covered && !recordsByDay.has(saturday) && !recordsByDay.has(sunday);
+      weekendCard.hidden = !show;
+      weekendCard.innerHTML = show ? `<span class="achievement-weekend-icon" aria-hidden="true">☾</span>
+        <div><h2>本周末，打卡机独自值班。</h2><p>${shortDate(saturday)}至${shortDate(sunday)}，全队 0 条打卡。</p></div>` : '';
+    }
+
+    function renderEggs(person, total) {
+      const progress = $('achievementEggProgress');
+      const list = $('achievementDialogEggs');
+      if (!eggRotation) {
+        progress.textContent = '';
+        list.innerHTML = '<p class="egg-empty">本月彩蛋随线上月报更新。</p>';
+        return;
+      }
+      const cards = eggRotation.cards.map(card => ({...card, reveal:person
+        ? (Object.hasOwn(card.members, person) ? card.members[person] : null)
+        : card.team}));
+      progress.textContent = `${eggRotation.month} · 已解锁 ${cards.filter(card => card.reveal).length} / ${cards.length}`;
+      list.innerHTML = cards.map(({clue, hint, reveal, members}) => {
+        const date = reveal ? shortDate(reveal.day) : '';
+        const time = reveal?.time ? ` · ${clockLabel(Date.parse(reveal.time), reveal.day)}` : '';
+        const evidence = reveal ? `<p>${esc(date + time)}达成 · ${esc(reveal.people.join('、'))}</p>` : '';
+        return `<details class="egg-row${reveal ? ' earned' : ''}"><summary>
+          <span class="egg-mark" aria-hidden="true">${reveal ? '✦' : '?'}</span>
+          <span><strong>${esc(reveal?.title ?? clue)}</strong>${completionMarkup(Object.keys(members).length, total)}</span>
+          <span class="egg-action">${reveal ? '已解锁' : '查看线索'}</span><span class="egg-chevron" aria-hidden="true"></span>
+          </summary><div class="egg-detail"><p>${esc(hint)}</p>${evidence}</div></details>`;
+      }).join('');
+    }
+
+    function replayDate(item, stamp, label) {
+      const day = achievementDay(stamp);
+      if (stamp.settlement || stamp.confirmed || !recordsByDay.has(day)) return label;
+      return `<button type="button" class="achievement-date-button" data-replay="${esc(item.name)}" data-metric="${esc(item.metric)}" data-day="${esc(day)}" aria-label="查看${esc(item.name)}在 ${esc(day)} 的打卡时间线">${label} <span aria-hidden="true">↗</span></button>`;
+    }
+
+    function sharedButton(item, stamp) {
+      if (achievementDay(stamp) !== today()) return '';
+      const count = shared.get(today())?.get(item.name)?.length ?? 0;
+      return count >= 2 ? `<button type="button" class="achievement-date-button achievement-shared" data-shared="${esc(item.name)}">今日同款 ×${count}</button>` : '';
+    }
+
+    function showDetail(title, day, content) {
+      $('achievementDetailTitle').textContent = title;
+      $('achievementDetailDate').textContent = shortDate(day) + ' · 北京时间';
+      $('achievementDetailContent').innerHTML = content;
+      const dialog = $('achievementDetailDialog');
+      dialog.showModal();
+      dialog.scrollTop = 0;
+    }
+
+    function openShared(name) {
+      const people = shared.get(today())?.get(name);
+      if (!people || people.length < 2) return;
+      const day = today();
+      const rows = [...people].sort((a,b) => (a.stamp.time ?? Infinity) - (b.stamp.time ?? Infinity));
+      const list = rows.map(({name:person, stamp}) => {
+        const label = stamp.time === null ? '<span>仅有日期</span>' : timeLabel(stamp.time, day);
+        return `<li><strong>${esc(person)}</strong>${label}${stamp.estimated ? '<small>估算</small>' : ''}</li>`;
+      }).join('');
+      showDetail(`${name} · 今日同款 ×${people.length}`, day, `<ul class="achievement-shared-people">${list}</ul>`);
+    }
+
+    function renderBingo(earnedMonths = selected?.earnedMonths) {
+      const completed = bingoLines.filter(line => line.every(index => awards.has(board[index])));
+      const lineCells = new Set(completed.flat());
+      $('bingoProgress').textContent = `${board.filter(item => awards.has(item)).length} / ${board.length} 格 · ${completed.length} 条连线`;
+      $('bingoBoard').innerHTML = board.map((item,index) => {
+        const stamp = awards.get(item);
+        const inactive = stamp || earnedMonths?.has(item.id) ? '' : ' is-never-unlocked';
+        return `<button class="bingo-cell ${stamp ? 'earned' : 'locked'}${inactive}${lineCells.has(index) ? ' line' : ''}" data-bingo-index="${index}" aria-pressed="${index === activeCell}" type="button">
+          ${achievementBadge(item)}<strong>${esc(item.name)}</strong><small>${stamp ? shortDate(achievementDay(stamp)) : '未解锁'}</small></button>`;
+      }).join('');
+      const item = board[activeCell];
+      const stamp = awards.get(item);
+      $('bingoDetail').innerHTML = item ? `<div><strong>${esc(item.name)}</strong><p>${esc(achievementDescription(item))}</p>${achievementSource(item)}${itemCompletion(item, completion, true)}</div>
+        ${stamp ? replayDate(item, stamp, shortDate(achievementDay(stamp))) : ''}` : '';
+    }
+
+    function pickBingoCell(index) {
+      activeCell = index;
+      renderBingo();
+      $('bingoBoard').querySelector(`[data-bingo-index="${index}"]`)?.focus({preventScroll:true});
+    }
+
+    function replay(name, metric, day, person) {
+      const records = recordsByDay.get(day);
+      if (!records?.length) return;
+      const field = {startTogether:'start', endTogether:'end'}[metric];
+      const timed = field ? records.filter(record => record.end !== null).sort((a,b) => a[field] - b[field])
+        : records.filter(record => record.start !== null).sort((a,b) => a.start - b.start);
+      const marks = record => field ? [record[field]] : [record.start,record.end].filter(time => time !== null);
+      const punches = timed.flatMap(marks);
+      const {start, count} = field ? largestWindowBounds(punches) : {start:0, count:0};
+      const matched = new Set(timed.slice(start, start + count));
+      const label = field === 'start' ? '签到发车' : field === 'end' ? '集中签退' : '首末打卡';
+      const caption = count ? `${field === 'start' ? `本车 ${count} 人，发车区间` : `${count} 人集中签退，时间区间`} ${clockLabel(punches[start], day)}–${clockLabel(punches[start + count - 1], day)}`
+        : `${records.length} 人留下打卡记录`;
+      const interval = 5 * MINUTE;
+      let timeline = '';
+      if (punches.length) {
+        const min = Math.floor(Math.min(...punches) / interval) * interval;
+        const max = Math.max(min + 2 * interval, Math.ceil(Math.max(...punches) / interval) * interval);
+        const axis = `<div class="achievement-time-axis" aria-hidden="true"><span></span><div><span>${clockLabel(min, day)}</span><span>${clockLabel(max, day)}</span></div><span></span></div>`;
+        const rows = timed.map(record => {
+          const points = marks(record);
+          const dots = points.map(time => `<span class="achievement-time-marker" style="left:${(time-min)/(max-min)*100}%" title="${clockLabel(time, day)}"></span>`).join('');
+          return `<div class="achievement-timeline-row${matched.has(record) || person === record.name ? ' highlight' : ''}"><span>${esc(record.name)}</span>
+            <div class="achievement-time-track" aria-hidden="true">${dots}</div><div>${timeLabel(points.at(-1), day)}</div></div>`;
+        }).join('');
+        timeline = `<div class="achievement-timeline" aria-label="当天打卡时间线">${axis}${rows}</div>`;
+      }
+      const list = records.map(({name:personName, start:first, end, complete}) => {
+        const times = first === null ? '仅有打卡记录' : end !== null ? `${clockLabel(first, day)}–${clockLabel(end, day)}`
+          : `${clockLabel(first, day)} · ${complete ? '部分时刻缺失' : '单次打卡'}`;
+        return `<li><strong>${esc(personName)}</strong><span>${times}</span></li>`;
+      }).join('');
+      showDetail('当天打卡时间线', day, `<div class="achievement-replay-head"><h3>${esc(name)}</h3>
+        <p>${weekday.format(dayStart(day))} · ${label}</p></div><p class="achievement-replay-caption">${caption}</p>${timeline}
+        <details class="achievement-replay-records"><summary>查看当日首末打卡</summary><ul>${list}</ul></details>`);
+    }
+
+    return {update, bingoTab, bingoPanel, eggPanel, hasBoard:() => board.length === 9, renderBingo, renderEggs,
+      replayDate, sharedButton, openShared, pickBingoCell, replay};
+  }
+
+  const weekendCard = $('achievementWeekend');
+  const homeExtras = weekendCard ? createHomeExtras(weekendCard) : null;
+
   function achievementEntry(item, stamp) {
-    let status = '<div class="achievement-unlocked"><span class="achievement-locked-label">未解锁</span></div>';
+    const hasHistory = selected.earnedMonths.has(item.id);
+    const record = monthlyRecord(item, Boolean(stamp));
+    let status = `<div class="achievement-unlocked">${record}<span class="achievement-locked-label">${hasHistory ? '本月未解锁' : '未解锁'}</span></div>`;
     if (stamp) {
       const date = stamp.time === null ? stamp.day : unlockClock.format(stamp.time);
       const machineDate = stamp.time === null ? stamp.day : new Date(stamp.time).toISOString();
       const label = stamp.settlement ? '月结解锁' : stamp.confirmed ? '月报确认' : stamp.estimated ? '解锁时间（估算）' : stamp.time === null ? '达成日期' : '解锁时间';
-      status = `<div class="achievement-unlocked"><span>${label}</span><time datetime="${machineDate}">${date}</time></div>`;
+      const time = `<time datetime="${machineDate}">${date}</time>`;
+      status = `<div class="achievement-unlocked">${record}<span>${label}</span>${homeExtras?.replayDate(item, stamp, time) ?? time}</div>`;
     }
-    return `<li class="achievement-entry${stamp ? '' : ' is-locked'}">
+    return `<li class="achievement-entry${stamp ? '' : ' is-locked'}${stamp || hasHistory ? '' : ' is-never-unlocked'}">
       ${achievementBadge(item)}
       <div>
         <h4>${esc(item.name)}</h4>
         <p>${esc(achievementDescription(item))}</p>
         ${stamp ? '' : progressMarkup(item, selected.profile, selected.team)}
         ${achievementSource(item)}
+        ${stamp && !selected.team ? homeExtras?.sharedButton(item, stamp) ?? '' : ''}
+        ${itemCompletion(item, selected.completion, selected.team)}
       </div>
       ${status}
     </li>`;
@@ -875,13 +1218,26 @@ const checkinAchievements = (() => {
   function renderAchievementList() {
     const {unlocked, locked} = selected;
     const catalog = achievementView === 'catalog';
+    const bingo = achievementView === 'bingo';
+    if (homeExtras) {
+      $('achievementLog').hidden = bingo;
+      $('achievementBingo').hidden = !bingo;
+      $('achievementEggCatalog').hidden = !catalog;
+    }
+    $('achievementFilters').hidden = !catalog;
+    for (const button of $('achievementViews').querySelectorAll('[data-view]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.view === achievementView));
+    }
+    if (bingo) {
+      homeExtras.renderBingo();
+      return;
+    }
     const status = catalog ? $('achievementStatus').value : achievementView;
     const category = catalog ? $('achievementCategory').value : '';
     const items = status === 'all' ? [...locked, ...unlocked] : status === 'locked' ? locked : unlocked;
     const visible = category ? items.filter(({item}) => item.category === category) : items;
     const title = [category, achievementStatusLabels[status], `${visible.length} 项`].filter(Boolean).join(' · ');
     $('achievementLogTitle').textContent = title;
-    $('achievementFilters').hidden = !catalog;
     $('achievementList').innerHTML = visible.map(({item, stamp}) => achievementEntry(item, stamp)).join('');
     const empty = $('achievementEmpty');
     empty.hidden = visible.length > 0;
@@ -889,17 +1245,11 @@ const checkinAchievements = (() => {
       empty.textContent = catalog ? '没有符合筛选条件的成就。'
         : status === 'locked' ? '本月成就已全部解锁。' : '本月还没有解锁成就。';
     }
-    for (const button of $('achievementViews').querySelectorAll('[data-view]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.view === achievementView));
-    }
   }
 
   function renderDailyAwards(unlocked, settlementDay) {
     const day = settlementDay ?? dayInChina(Date.now() - 6 * HOUR);
-    const today = unlocked.filter(({stamp}) => {
-      const stampDay = stamp.time === null ? stamp.day : dayInChina(stamp.time - 6 * HOUR);
-      return stampDay === day;
-    });
+    const today = unlocked.filter(({stamp}) => achievementDay(stamp) === day);
     $('achievementDailyTitle').textContent = settlementDay ? '月结当天解锁' : '今日解锁';
     $('achievementDailyDate').textContent = `${day} · ${today.length} 项`;
     $('achievementDailyEmpty').hidden = today.length > 0;
@@ -910,16 +1260,19 @@ const checkinAchievements = (() => {
     more.setAttribute('aria-expanded', 'false');
     more.textContent = `展开其余 ${today.length - previewLimit} 项`;
     $('achievementDailyList').innerHTML = today.map(({item, stamp}, index) => {
-      const time = stamp.time === null ? '' : unlockClock.format(stamp.time).slice(-5);
+      const time = stamp.time === null ? '' : `<time datetime="${new Date(stamp.time).toISOString()}">${unlockClock.format(stamp.time).slice(-5)}</time>`;
+      const date = homeExtras?.replayDate(item, stamp, time || '当天') ?? time;
       return `<li${index >= previewLimit ? ' data-daily-extra hidden' : ''}>
         ${achievementBadge(item)}
         <div class="achievement-daily-info">
           <div class="achievement-daily-meta">
             <strong>${esc(item.name)}</strong>
-            ${time ? `<time datetime="${new Date(stamp.time).toISOString()}">${time}</time>` : ''}
+            ${date}
           </div>
           <p class="achievement-daily-rule">${esc(achievementDescription(item))}</p>
           ${achievementSource(item)}
+          ${!selected.team ? homeExtras?.sharedButton(item, stamp) ?? '' : ''}
+          ${itemCompletion(item, selected.completion, selected.team)}
         </div>
       </li>`;
     }).join('');
@@ -964,6 +1317,7 @@ const checkinAchievements = (() => {
           <button data-view="locked" type="button" aria-controls="achievementList" aria-pressed="true">未解锁</button>
           <button data-view="unlocked" type="button" aria-controls="achievementList" aria-pressed="false">已解锁</button>
           <button data-view="catalog" type="button" aria-controls="achievementList" aria-pressed="false">成就图鉴</button>
+          ${homeExtras?.bingoTab ?? ''}
         </div>
         <div id="achievementFilters" class="achievement-filters" hidden>
           <div class="achievement-filter">
@@ -980,11 +1334,13 @@ const checkinAchievements = (() => {
           </div>
         </div>
       </div>
-      <section class="achievement-log" aria-labelledby="achievementLogTitle">
+      ${homeExtras?.bingoPanel ?? ''}
+      <section class="achievement-log" id="achievementLog" aria-labelledby="achievementLogTitle">
         <h3 id="achievementLogTitle" aria-live="polite"></h3>
         <p class="achievement-empty" id="achievementEmpty" role="status" hidden></p>
         <ul class="achievement-list" id="achievementList"></ul>
       </section>
+      ${homeExtras?.eggPanel ?? ''}
       <p class="achievement-method" id="achievementMethod"></p>
     </div>
   </dialog>`);
@@ -997,10 +1353,25 @@ const checkinAchievements = (() => {
     renderAchievementList();
   });
   $('achievementFilters').addEventListener('change', renderAchievementList);
-  function openAchievementDialog({title, avatar, monthStart, inventory, unlocked, profile, settlementDay, team}) {
+  if (homeExtras) $('achievementDialog').addEventListener('click', event => {
+    const button = event.target.closest('button[data-shared], button[data-replay], button[data-bingo-index]');
+    if (!button) return;
+    const {shared, replay, metric, day, bingoIndex} = button.dataset;
+    if (shared) homeExtras.openShared(shared);
+    if (replay) homeExtras.replay(replay, metric, day, selected.profile.row?.name);
+    if (bingoIndex !== undefined) homeExtras.pickBingoCell(Number(bingoIndex));
+  });
+
+  function openAchievementDialog({title, avatar, monthStart, inventory, unlocked, profile, settlementDay, team, completion,
+    earnedMonths, historyAvailable}) {
     const earnedItems = new Set(unlocked.map(({item}) => item));
     const locked = inventory.filter(item => !earnedItems.has(item)).map(item => ({item}));
-    selected = {unlocked, locked, profile, team};
+    selected = {unlocked, locked, profile, team, completion, earnedMonths, historyAvailable,
+      month:monthStart.getFullYear() * 12 + monthStart.getMonth()};
+    if (homeExtras) {
+      $('achievementViews').querySelector('[data-view="bingo"]').hidden = !team || !homeExtras.hasBoard();
+      homeExtras.renderEggs(profile.row?.name, completion.total);
+    }
     const count = unlocked.length;
     const group = team ? '团队成就' : '个人成就';
     const month = `${monthStart.getFullYear()} 年 ${monthStart.getMonth()+1} 月`;
@@ -1012,8 +1383,8 @@ const checkinAchievements = (() => {
     $('achievementProgress').value = count;
     renderDailyAwards(unlocked, settlementDay);
     $('achievementMethod').textContent = team
-      ? '按当前榜单的成员范围计算。北京时间 06:00 为日界线，月结成就于次月 1 日 06:00 结算。'
-      : '解锁条件按本站打卡数据计算。时间采用北京时间，以 06:00 为日界线。月累计时刻根据每日首末打卡估算，月结与排名成就于次月 1 日 06:00 结算。';
+      ? '参与比例按本月已达成的团队成就统计，参与者去重，分母为当前榜单人数。北京时间 06:00 为日界线，月结成就于次月 1 日 06:00 结算。'
+      : '解锁比例按本月已解锁人数除以当前榜单人数计算。时间采用北京时间，以 06:00 为日界线。月累计时刻根据每日首末打卡估算，月结与排名成就于次月 1 日 06:00 结算。';
     const category = $('achievementCategory');
     category.replaceChildren(new Option('全部类别', ''));
     for (const name of new Set(inventory.map(item => item.category))) category.add(new Option(name, name));
@@ -1026,18 +1397,23 @@ const checkinAchievements = (() => {
     dialog.scrollTop = 0;
   }
 
-  function openAchievements(row, summary) {
+  function openAchievements(row, summary, pastMonths = null) {
     if (!row) return;
     openAchievementDialog({title:`${row.name}的成就`, avatar:Array.from(row.name)[0] || '·',
       monthStart:summary.monthStart, settlementDay:summary.settlementDay, inventory:summary.memberInventory,
-      unlocked:row.achievements, profile:{...row.achievementProgress, row}, team:false});
+      unlocked:row.achievements, profile:{...row.achievementProgress, row}, team:false,
+      earnedMonths:achievementHistory(summary, pastMonths, row), historyAvailable:pastMonths !== null,
+      completion:{counts:summary.memberCompletion, total:summary.rows.length}});
   }
 
-  function openTeam(summary) {
+  function openTeam(summary, pastMonths = null) {
     if (!summary) return;
     openAchievementDialog({title:'团队成就', avatar:'队', monthStart:summary.monthStart,
-      settlementDay:summary.settlementDay, inventory:summary.teamInventory, unlocked:summary.teamAwards, profile:summary.teamProgress, team:true});
+      settlementDay:summary.settlementDay, inventory:summary.teamInventory, unlocked:summary.teamAwards, profile:summary.teamProgress, team:true,
+      earnedMonths:achievementHistory(summary, pastMonths), historyAvailable:pastMonths !== null,
+      completion:{counts:summary.teamCompletion, total:summary.rows.length}});
   }
 
-  return {normalize, summarize, summarizeArchive, open:openAchievements, openTeam};
+  return {normalize, summarize, summarizeArchive, loadHistory, open:openAchievements, openTeam,
+    updateHome:(summary, report) => homeExtras?.update(summary, report)};
 })();

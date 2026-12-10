@@ -118,7 +118,7 @@ html:has(.member-dialog[open]) { overflow: hidden; }
 .review-scope{display:inline-block;margin-top:8px;padding:4px 10px;border:1px solid #426987;border-radius:9px;color:#b6eaff;text-decoration:none;font-weight:700}
 .review-scope:hover,.review-scope.is-active{border-color:var(--cyan);color:var(--cyan)}
 </style>
-<link rel="stylesheet" href="/achievements/achievements.css?v=4">
+<link rel="stylesheet" href="/achievements/achievements.css?v=8">
 </head>
 <body>
 <main class="wrap">
@@ -247,7 +247,7 @@ html:has(.member-dialog[open]) { overflow: hidden; }
   </div>
 </dialog>
 
-<script src="/achievements/achievements.js?v=5"></script>
+<script src="/achievements/achievements.js?v=9"></script>
 <script>
 const REPORT = /* REPORT_DATA */;
 const includeAll = new URLSearchParams(location.search).get('include_all') === '1';
@@ -641,14 +641,19 @@ if (typeof checkinAchievements !== 'undefined') {
   reviewAchievementButton.hidden = false;
   const teamAchievementButton = $('teamAchievementBtn');
   teamAchievementButton.hidden = false;
-  teamAchievementButton.addEventListener('click', () => checkinAchievements.openTeam(archiveAchievementSummary()));
+  teamAchievementButton.addEventListener('click', async () => {
+    const history = await checkinAchievements.loadHistory(includeAll);
+    checkinAchievements.openTeam(archiveAchievementSummary(), history);
+  });
 }
 
 function openMember(row) {
   const dialog = $('member-dialog');
-  reviewAchievementButton.onclick = () => {
+  reviewAchievementButton.onclick = async () => {
+    const history = await checkinAchievements.loadHistory(includeAll);
+    if (!dialog.open || $('member-title').textContent !== row.name) return;
     const summary = archiveAchievementSummary();
-    checkinAchievements.open(archiveAwardMembers.get(row), summary);
+    checkinAchievements.open(archiveAwardMembers.get(row), summary, history);
   };
   const days = row.clock;
   const pairs = days.filter(day => day?.length === 2);

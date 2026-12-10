@@ -71,7 +71,8 @@ def summarize(raw):
 
         team_workday_minutes += workday_minutes
         ranking.append({
-            "name": member["member_name"], "hours": float(member["working_time"] or 0),
+            "name": member["member_name"], "member_id": str(member["member_id"]) if member.get("member_id") is not None else None,
+            "hours": float(member["working_time"] or 0),
             "days": {key: len(minutes) for key, minutes in groups.items()},
             "validDays": valid_days, "average": workday_minutes / 60 / valid_days if valid_days else 0,
             "clock": clock,

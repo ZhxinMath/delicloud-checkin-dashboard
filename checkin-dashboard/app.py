@@ -3,10 +3,12 @@ from pathlib import Path
 from datetime import datetime, timedelta
 import json
 import os
+import re
 import sys
 import threading
 from urllib.parse import urlsplit
 from flask import Flask, Response, abort, jsonify, request, send_from_directory
+from achievement_eggs import current_eggs
 from web_auth import AuthManager
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -74,6 +76,7 @@ achievement_theme = {
     key: {"name": name, "image": f"/achievements/local/{number}", "source": source}
     for number, (key, (name, _, source)) in enumerate(achievement_pack.items(), start=1)
 }
+ACHIEVEMENT_LIBRARY = BASE_DIR.parent / "private-assets" / "achievement-library"
 
 
 def latest_report():
@@ -84,7 +87,26 @@ def latest_report():
 def index():
     encoded = json.dumps(sorted(EXCLUDED_NAMES), ensure_ascii=True).replace("<", r"\u003c")
     html = (BASE_DIR / "index.html").read_text(encoding="utf-8")
+    if (ACHIEVEMENT_LIBRARY / "index.html").is_file():
+        link = '<a class="manual-refresh review-entry" href="/achievement-library/">成就库 ↗</a>'
+        html = html.replace("<!-- ACHIEVEMENT_LIBRARY_LINK -->", link)
     return html.replace("/* EXCLUDED_NAMES */ []", encoded), 200, {"Cache-Control": "no-store, must-revalidate"}
+
+
+@app.get("/achievement-library/")
+def achievement_library_page():
+    response = send_from_directory(ACHIEVEMENT_LIBRARY, "index.html")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@app.get("/achievement-library/icons/<filename>")
+def achievement_library_icon(filename):
+    if not re.fullmatch(r"[0-9]+-[0-9a-f]{40}\.jpg", filename):
+        abort(404)
+    response = send_from_directory(ACHIEVEMENT_LIBRARY / "icons", filename)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.get("/achievements/<filename>")
@@ -122,6 +144,40 @@ def include_all():
     return request.args.get("include_all") == "1"
 
 
+def archived_months():
+    return sorted((REPORT_DIR / "monthly-archive").glob("[0-9][0-9][0-9][0-9]-[0-9][0-9].json"))
+
+
+@app.get("/api/achievement-history")
+def achievement_history():
+    reports = []
+    for path in archived_months():
+        report = json.loads(path.read_text(encoding="utf-8"))
+        if not include_all():
+            report = filter_report(report)
+        rows = []
+        for member in report["rows"]:
+            row = {field: member[field] for field in (
+                "member_name", "name", "working_time", "workday_hours"
+            ) if field in member}
+            if member.get("member_id") is not None:
+                row["member_id"] = str(member["member_id"])
+            if "events" in member:
+                row["events"] = [{field: event[field] for field in ("day", "hour", "ts") if field in event}
+                                 for event in member["events"]]
+            row["month_days"] = [
+                {**{field: day[field] for field in ("checkin_date", "date", "workday", "punches") if field in day},
+                 "month_day_data": [{"checkin_time": punch.get("checkin_time")} for punch in day.get("month_day_data", [])]}
+                for day in member.get("month_days", [])
+            ]
+            rows.append(row)
+        reports.append({"start": path.stem + "-01", "fetched_at": report["fetched_at"],
+                        "workdays": report.get("workdays", {}), "rows": rows})
+    response = jsonify(reports)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 def report_response(path, *, baseline=False):
     report = json.loads(path.read_text(encoding="utf-8"))
     filtered = filter_report(report)
@@ -129,15 +185,17 @@ def report_response(path, *, baseline=False):
         response = jsonify({"error": "基准快照缺少全部成员的数据"})
         response.status_code = 404
     else:
-        response = jsonify(report if include_all() else filtered)
+        payload = report if include_all() else filtered
+        if not baseline:
+            payload = {**payload, 'achievement_eggs': current_eggs(payload)}
+        response = jsonify(payload)
     response.headers["Cache-Control"] = "no-store, must-revalidate"
     return response
 
 
 @app.get("/monthly-review.html")
 def monthly_review():
-    archives = (REPORT_DIR / "monthly-archive").glob("[0-9][0-9][0-9][0-9]-[0-9][0-9].json")
-    path = max(archives, default=None)
+    path = max(archived_months(), default=None)
     if path is None:
         return "暂无月度回顾。", 404, {"Cache-Control": "no-store"}
     report = json.loads(path.read_text(encoding="utf-8"))

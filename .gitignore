@@ -13,3 +13,6 @@ checkin-dashboard/monthly-review.html
 *.json
 *.csv
 *.log
+
+private-assets/
+checkin-dashboard/achievements-v*/

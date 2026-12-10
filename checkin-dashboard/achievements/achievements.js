@@ -1,0 +1,757 @@
+const checkinAchievements = (() => {
+  const $ = id => document.getElementById(id);
+  const esc = value => String(value).replace(/[&<>"']/g, char => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  }[char]));
+  const HOUR = 3_600_000;
+
+  function isoDate(s){const m=String(s||'').slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?new Date(Number(m[1]),Number(m[2])-1,Number(m[3]),12):new Date()}
+  function keyDate(d){return[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+  function isBusinessDay(key,report){const d=isoDate(key),weekday=d.getDay();const explicit=Object.prototype.hasOwnProperty.call(report.workdays||{},key)?report.workdays[key]!==false:true;return explicit&&weekday!==0&&weekday!==6}
+  function fmt(d){return`${d.getMonth()+1}月${d.getDate()}日`}
+  function eventFromEpoch(ts,fallbackDay,sourceWorkday){const n=Number(ts);if(ts==null || ts==='' || !Number.isFinite(n) || n<=0)return{day:fallbackDay,hour:null,sourceWorkday};const d=new Date(n+8*3600*1000);let y=d.getUTCFullYear(),m=d.getUTCMonth(),day=d.getUTCDate(),h=d.getUTCHours();if(h<6){const prev=new Date(Date.UTC(y,m,day-1));y=prev.getUTCFullYear();m=prev.getUTCMonth();day=prev.getUTCDate()}return{day:`${y}-${String(m+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`,hour:h,sourceWorkday,ts:n}}
+  function normalize(raw, includeAll = false) {
+    if (!raw || !Array.isArray(raw.rows)) throw new Error('JSON 中没有找到 rows 数组');
+    const workdays = {...raw.workdays};
+    const sourceMonths = new Set(Object.keys(workdays).map(day => day.slice(0,7)));
+    const rows = raw.rows.filter(row => includeAll || !window.checkinExcludedNames?.includes(String(row.member_name || row.name || '').trim())).map(row => {
+      const events = Array.isArray(row.events) ? [...row.events] : [];
+      for (const event of events) if (event.day) sourceMonths.add(event.day.slice(0,7));
+      for (const day of row.month_days || []) {
+        const fallback = String(day.checkin_date || day.date || '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+        if (fallback) {
+          sourceMonths.add(fallback.slice(0,7));
+          if (day.workday === false || !Object.hasOwn(workdays, fallback)) workdays[fallback] = day.workday !== false;
+        }
+        const punches = day.month_day_data || [];
+        if (punches.length) {
+          for (const punch of punches) events.push(eventFromEpoch(punch.checkin_time, fallback, day.workday !== false));
+        } else {
+          const count = Math.min(2, Number(day.punches) || 0);
+          for (let i = 0; i < count; i++) events.push({day:fallback, hour:null, ts:null});
+        }
+      }
+      return {name:row.member_name || row.name || '未命名成员', working_time:Number(row.working_time || 0),
+        workday_hours:row.workday_hours, events};
+    });
+    const fetched_at = raw.fetched_at || new Date().toISOString();
+    const value = String(fetched_at).replace(' ', 'T');
+    const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+    const parsed = Date.parse(dateOnly ? value + 'T00:00:00+08:00' : /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : value + '+08:00');
+    if (!Number.isFinite(parsed)) throw new Error('月报采集时间格式有误');
+    const dayInChina = timestamp => new Date(timestamp + 8*3_600_000).toISOString().slice(0,10);
+    const snapshotDay = dayInChina(parsed);
+    const start = String(raw.start || '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+    const explicitMonth = /^\d{4}-(0[1-9]|1[0-2])-01$/.test(start) ? start.slice(0,7) : null;
+    const month = explicitMonth || (sourceMonths.size === 1 ? [...sourceMonths][0] : snapshotDay.slice(0,7));
+    const effectiveDay = dateOnly ? snapshotDay : dayInChina(parsed - 6*3_600_000);
+    return {fetched_at, snapshot:dateOnly || !raw.fetched_at ? null : parsed, snapshotDay, effectiveDay, month, workdays, rows};
+  }
+
+  function hasTime(event) {
+    return event.ts != null && event.ts !== '' && Number.isFinite(Number(event.ts));
+  }
+
+  function cappedEvents(events) {
+    const timed = events.filter(hasTime).sort((a, b) => Number(a.ts) - Number(b.ts));
+    return timed.length >= 2 ? [timed[0], timed.at(-1)] : events.slice(0, 2);
+  }
+
+  function dayDuration(events, row, day) {
+    const preset = row.workday_hours?.[day];
+    if (preset != null && preset !== '' && Number.isFinite(Number(preset)) && Number(preset) >= 0) {
+      return Math.round(Number(preset) * HOUR);
+    }
+    return events.every(hasTime) ? Math.max(0, Number(events.at(-1).ts) - Number(events[0].ts)) : null;
+  }
+
+  function summarize(report, withAchievements = true) {
+    const monthStart = isoDate(report.month + '-01');
+    const monthEnd = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0, 12);
+    const following = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 1, 12);
+    const monthCloseDay = keyDate(following);
+    const monthClose = Date.parse(monthCloseDay + 'T06:00:00+08:00');
+    const period = {...report, monthCloseDay, monthClose, closed:report.snapshot !== null
+      ? report.snapshot >= monthClose : report.snapshotDay > monthCloseDay};
+    const startKey = keyDate(monthStart);
+    const endKey = report.effectiveDay < keyDate(monthEnd) ? report.effectiveDay : keyDate(monthEnd);
+    const reportDay = isoDate(endKey < startKey ? startKey : endKey);
+    const heatDays = [];
+    for (let date = new Date(monthStart); date <= monthEnd; date.setDate(date.getDate() + 1)) {
+      const key = keyDate(date);
+      heatDays.push({key, date:new Date(date), workday:isBusinessDay(key, report), future:key > endKey, members:0});
+    }
+    const days = heatDays.filter(day => !day.future);
+    const byDay = new Map(days.map(day => [day.key, day]));
+    const dist = Array(24).fill(0);
+    const rows = report.rows.map((row, sourceIndex) => {
+      const groups = new Map();
+      for (const event of row.events || []) {
+        if (!byDay.has(event.day)) continue;
+        if (report.snapshot !== null && hasTime(event) && Number(event.ts) > report.snapshot) continue;
+        if (!groups.has(event.day)) groups.set(event.day, []);
+        groups.get(event.day).push(event);
+      }
+      const valid = [];
+      for (const [day, records] of groups) {
+        if (records.length < 2) continue;
+        const events = cappedEvents(records);
+        valid.push({day, events, duration:dayDuration(events, row, day)});
+      }
+      const workValid = valid.filter(record => byDay.get(record.day)?.workday);
+      const validDays = workValid.length;
+      const known = workValid.filter(record => record.duration !== null);
+      const knownDuration = known.reduce((sum, record) => sum + record.duration, 0);
+      const averageDuration = validDays > 0 && known.length === validDays ? knownDuration / validDays : null;
+      for (const record of workValid) {
+        byDay.get(record.day).members++;
+        for (const {hour} of record.events) if (Number.isInteger(hour) && hour >= 0 && hour < 24) dist[hour]++;
+      }
+      const partialWorkdayKeys = [...groups].filter(([day, events]) => byDay.get(day).workday && events.length === 1)
+        .map(([day]) => day);
+      return {sourceIndex, name:row.name, hours:row.working_time || 0, workdayHours:knownDuration / HOUR,
+        avg:averageDuration === null ? null : averageDuration / HOUR, averageDuration, validDays, valid, workValid,
+        partialWorkdayKeys, events:row.events || []};
+    });
+    rows.sort((a,b) => b.hours - a.hours || b.validDays - a.validDays || a.name.localeCompare(b.name, 'zh-CN'));
+    if (withAchievements) awardMemberAchievements(rows, days, period);
+    const teamAwards = withAchievements ? collectiveAchievements(rows, days, period) : [];
+    return {reportDay, monthStart, rows, dist, days, heatDays, teamAwards};
+  }
+
+  function summarizeArchive(archive, year) {
+    const month = `${year}-${String(archive.month).padStart(2, '0')}`;
+    const workdays = {};
+    const calendar = archive.calendar.map(day => {
+      const key = `${month}-${day.key.slice(-2)}`;
+      workdays[key] = day.workday;
+      return {key, midnight:Date.parse(key + 'T00:00:00+08:00')};
+    });
+    // Review data already has punches grouped by the same 06:00 day boundary.
+    const rows = archive.ranking.map(row => ({
+      name:row.name,
+      working_time:row.hours,
+      events:row.clock.flatMap((punches, index) => {
+        const {key, midnight} = calendar[index];
+        return (punches || []).map(minutes => eventFromEpoch(midnight + Math.round(minutes * 60_000), key, workdays[key]));
+      })
+    }));
+    return summarize(normalize({start:month + '-01', fetched_at:archive.fetched_at, workdays, rows}, true));
+  }
+
+  const achievements = [
+    {category:"出勤里程", metric:"days", threshold:1, name:"首张工牌"},
+    {category:"出勤里程", metric:"days", threshold:2, name:"二日签到"},
+    {category:"出勤里程", metric:"days", threshold:3, name:"三次见面"},
+    {category:"出勤里程", metric:"days", threshold:5, name:"五日到站"},
+    {category:"出勤里程", metric:"days", threshold:7, name:"七日留印"},
+    {category:"出勤里程", metric:"days", threshold:10, name:"十日足迹"},
+    {category:"出勤里程", metric:"days", threshold:12, name:"十二枚印记"},
+    {category:"出勤里程", metric:"days", threshold:15, name:"半月足迹"},
+    {category:"出勤里程", metric:"days", threshold:18, name:"十八次抵达"},
+    {category:"出勤里程", metric:"days", threshold:20, name:"二十日签册"},
+    {category:"连续打卡", metric:"streak", threshold:2, name:"两日接力"},
+    {category:"连续打卡", metric:"streak", threshold:3, name:"三连击"},
+    {category:"连续打卡", metric:"streak", threshold:4, name:"四日接棒"},
+    {category:"连续打卡", metric:"streak", threshold:5, name:"五日不断线"},
+    {category:"连续打卡", metric:"streak", threshold:7, name:"七日连签"},
+    {category:"连续打卡", metric:"streak", threshold:8, name:"八日连线"},
+    {category:"连续打卡", metric:"streak", threshold:10, name:"十日长跑"},
+    {category:"连续打卡", metric:"streak", threshold:12, name:"十二日连章"},
+    {category:"连续打卡", metric:"streak", threshold:15, name:"十五日长卷"},
+    {category:"连续打卡", metric:"streak", threshold:20, name:"二十日连章"},
+    {category:"日均工时", metric:"average", threshold:4, name:"四小时刻度"},
+    {category:"日均工时", metric:"average", threshold:6, name:"六小时档位"},
+    {category:"日均工时", metric:"average", threshold:7, name:"七小时节拍"},
+    {category:"日均工时", metric:"average", threshold:8, name:"八小时节拍"},
+    {category:"日均工时", metric:"average", threshold:9, name:"九小时节拍"},
+    {category:"日均工时", metric:"average", threshold:10, name:"十小时巡航"},
+    {category:"日均工时", metric:"average", threshold:12, name:"半日常驻"},
+    {category:"日均工时", metric:"average", threshold:16, name:"续航拉满"},
+    {category:"单日跨度", metric:"longest", threshold:6, name:"六小时轨迹"},
+    {category:"单日跨度", metric:"longest", threshold:8, name:"八小时轨迹"},
+    {category:"单日跨度", metric:"longest", threshold:10, name:"十小时轨迹"},
+    {category:"单日跨度", metric:"longest", threshold:12, name:"时钟转一圈"},
+    {category:"单日跨度", metric:"longest", threshold:14, name:"十四小时轨迹"},
+    {category:"单日跨度", metric:"longest", threshold:16, name:"超长待机"},
+    {category:"单日跨度", metric:"longest", threshold:20, name:"昼夜接棒"},
+    {category:"单日跨度", metric:"longest", threshold:23 + 55/60, name:"差五分钟换日"},
+    {category:"月累计工时", metric:"total", threshold:20, name:"20 小时印记"},
+    {category:"月累计工时", metric:"total", threshold:40, name:"40 小时印记"},
+    {category:"月累计工时", metric:"total", threshold:60, name:"60 小时印记"},
+    {category:"月累计工时", metric:"total", threshold:80, name:"80 小时印记"},
+    {category:"月累计工时", metric:"total", threshold:100, name:"100 小时印记"},
+    {category:"月累计工时", metric:"total", threshold:120, name:"120 小时印记"},
+    {category:"月累计工时", metric:"total", threshold:150, name:"150 小时印记"},
+    {category:"月累计工时", metric:"total", threshold:180, name:"180 小时印记"},
+    {category:"月累计工时", metric:"total", threshold:200, name:"200 小时俱乐部"},
+    {category:"月累计工时", metric:"total", threshold:288, name:"996"},
+    {category:"上班时间", metric:"early", threshold:1, name:"晨光首卡"},
+    {category:"上班时间", metric:"early", threshold:3, name:"晨光三连"},
+    {category:"上班时间", metric:"early", threshold:5, name:"晨光常客"},
+    {category:"上班时间", metric:"beforeNine", threshold:5, name:"九点前五签"},
+    {category:"上班时间", metric:"beforeNine", threshold:10, name:"九点前十签"},
+    {category:"上班时间", metric:"beforeNine", threshold:15, name:"九点前十五签"},
+    {category:"上班时间", metric:"nine", threshold:1, name:"九点钟声"},
+    {category:"上班时间", metric:"nine", threshold:3, name:"九点三重奏"},
+    {category:"上班时间", metric:"nine", threshold:5, name:"九点五重奏"},
+    {category:"上班时间", metric:"lateStart", threshold:1, name:"午后开场"},
+    {category:"下班时间", metric:"onTime", threshold:1, name:"黄昏签退"},
+    {category:"下班时间", metric:"onTime", threshold:3, name:"三次黄昏"},
+    {category:"下班时间", metric:"onTime", threshold:5, name:"五次黄昏"},
+    {category:"下班时间", metric:"night", threshold:1, name:"灯下签退"},
+    {category:"下班时间", metric:"night", threshold:3, name:"三盏夜灯"},
+    {category:"下班时间", metric:"night", threshold:5, name:"五盏夜灯"},
+    {category:"下班时间", metric:"overnight", threshold:1, name:"零点之后"},
+    {category:"下班时间", metric:"overnight", threshold:2, name:"两度过零点"},
+    {category:"下班时间", metric:"overnight", threshold:3, name:"三度过零点"},
+    {category:"下班时间", metric:"midAfternoon", threshold:1, name:"三点的句号"},
+    {category:"打卡节奏", metric:"rest", threshold:1, name:"休息日足迹"},
+    {category:"打卡节奏", metric:"rest", threshold:2, name:"双休日历"},
+    {category:"打卡节奏", metric:"rest", threshold:3, name:"休息日三签"},
+    {category:"打卡节奏", metric:"steady", threshold:1, name:"稳定一拍"},
+    {category:"打卡节奏", metric:"steady", threshold:3, name:"稳定三拍"},
+    {category:"打卡节奏", metric:"steady", threshold:5, name:"稳定五拍"},
+    {category:"打卡节奏", metric:"steady", threshold:10, name:"稳定十拍"},
+    {category:"打卡节奏", metric:"return", threshold:1, name:"重新上线"},
+    {category:"打卡节奏", metric:"return", threshold:2, name:"两次归队"},
+    {category:"打卡节奏", metric:"return", threshold:3, name:"三次重启"},
+    {category:"打卡节奏", metric:"fullWeek", threshold:1, name:"一周盖满"},
+    {category:"打卡节奏", metric:"fullWeek", threshold:2, name:"双周签册"},
+    {category:"打卡节奏", metric:"fullWeek", threshold:3, name:"三周签册"},
+    {category:"打卡节奏", metric:"weekdayVariety", threshold:5, name:"工作日五色章"},
+    {category:"月结成就", metric:"coverage", threshold:25, name:"四分之一月章"},
+    {category:"月结成就", metric:"coverage", threshold:50, name:"半月盖章"},
+    {category:"月结成就", metric:"coverage", threshold:75, name:"四分之三月章"},
+    {category:"月结成就", metric:"coverage", threshold:90, name:"九成签册"},
+    {category:"月结成就", metric:"full", threshold:1, name:"全勤奖"},
+    {category:"月结成就", metric:"mondays", threshold:1, name:"周一集合"},
+    {category:"月结成就", metric:"fridays", threshold:1, name:"周五到站"},
+    {category:"月结成就", metric:"clean", threshold:1, name:"双卡无缺"},
+    {category:"月结成就", metric:"bookend", threshold:1, name:"月首月尾"},
+    {category:"月结成就", metric:"balanced", threshold:1, name:"节拍匀速"},
+    {category:"团队与排行", metric:"teamDay", threshold:2, name:"双人同日"},
+    {category:"团队与排行", metric:"teamDay", threshold:3, name:"三人同日"},
+    {category:"团队与排行", metric:"teamDay", threshold:5, name:"五人同日"},
+    {category:"团队与排行", metric:"teamBusy", threshold:1, name:"人声最盛的一天"},
+    {category:"团队与排行", metric:"topHalf", threshold:1, name:"榜单上半区"},
+    {category:"团队与排行", metric:"topRank", threshold:10, name:"前十留名"},
+    {category:"团队与排行", metric:"topRank", threshold:5, name:"前五席位"},
+    {category:"团队与排行", metric:"topRank", threshold:3, name:"登上领奖台"},
+    {category:"团队与排行", metric:"topRank", threshold:1, name:"月榜冠军"},
+    {category:"团队与排行", metric:"tiedFirst", threshold:1, name:"并肩登顶"}
+  ];
+
+  const teamAchievements = [
+    {"category": "组队打卡", "metric": "attendance", "threshold": 5, "description": "同一个应打卡工作日有至少 5 人有效打卡。", "name": "五人同班"},
+    {"category": "组队打卡", "metric": "attendance", "threshold": 8, "description": "同一个应打卡工作日有至少 8 人有效打卡。", "name": "八人到齐"},
+    {"category": "组队打卡", "metric": "attendance", "threshold": 12, "description": "同一个应打卡工作日有至少 12 人有效打卡。", "name": "十二人同日"},
+    {"category": "组队打卡", "metric": "tuesday", "threshold": 8, "description": "同一个应打卡的周二有至少 8 人有效打卡。", "name": "周二集合"},
+    {"category": "集体作息", "metric": "startTogether", "threshold": 4, "description": "同一个有效工作日有至少 4 人的首卡落在同一段 15 分钟内。", "name": "首卡同步"},
+    {"category": "集体作息", "metric": "lunch", "threshold": 3, "description": "同一个有效工作日有至少 3 人在 12:00–13:59 打首卡。", "name": "午间报到"},
+    {"category": "集体作息", "metric": "evening", "threshold": 5, "description": "同一个有效工作日有至少 5 人在 17:30–18:29 打末卡。", "name": "黄昏同步"},
+    {"category": "集体作息", "metric": "steady", "threshold": 5, "description": "同一个有效工作日有至少 5 人的首末打卡间隔在 7 至 9 小时之间（含）。", "name": "工时同拍"},
+    {"category": "特殊场面", "metric": "night", "threshold": 3, "description": "同一个有效工作日有至少 3 人在 22:00 至次日 05:59 打末卡。", "name": "三盏团队夜灯"},
+    {"category": "特殊场面", "metric": "rest", "threshold": 3, "description": "同一个休息日或周末有至少 3 人完成签到和签退。", "name": "周末三人行"},
+    {"category": "特殊场面", "metric": "clean", "threshold": 5, "description": "一个应打卡工作日结束时，有至少 5 人有效打卡，且当天无人只打了一张卡。", "name": "全员双卡日"},
+    {"category": "特殊场面", "metric": "endTogether", "threshold": 5, "description": "同一个有效工作日有至少 5 人的末卡落在同一段 15 分钟内。", "name": "同刻收工"},
+    {"category": "团队里程", "metric": "people", "threshold": 10, "description": "累计有至少 10 位不同成员完成过工作日有效打卡。", "name": "十人签名册"},
+    {"category": "团队里程", "metric": "streak", "threshold": 5, "description": "连续 5 个应打卡工作日，每天都有至少 5 人有效打卡。", "name": "五日接力棒"},
+    {"category": "团队里程", "metric": "personDays", "threshold": 100, "description": "累计达到 100 个有效打卡人天。同一天有 5 人完整打卡即计 5 人天。", "name": "百个人天"},
+    {"category": "团队里程", "metric": "reportedHours", "threshold": 1000, "description": "当月团队月报总工时超过 1,000 小时。", "name": "千小时合计"},
+    {"category": "月结挑战", "metric": "nobodyLeft", "threshold": 1, "description": "月结时，至少 5 人打过工作日的卡，且其中每人至少有 1 个有效工作日。", "name": "全员有印"},
+    {"category": "月结挑战", "metric": "everyDay", "threshold": 1, "description": "月结时，当月每个应打卡工作日都有至少 5 人有效打卡。", "name": "工作日全覆盖"},
+    {"category": "月结挑战", "metric": "tenDays", "threshold": 5, "description": "月结时，至少有 5 位成员各完成 10 个有效工作日。", "name": "五份十日章"},
+    {"category": "月结挑战", "metric": "teamLegend", "threshold": 1, "description": "月结时，团队有效打卡达到 200 人天，且至少有 8 位成员各完成 10 个有效工作日。", "name": "月结协作奖"}
+  ];
+
+  const badgeStyles = {
+  "出勤里程": [
+    "日",
+    "arrival"
+  ],
+  "连续打卡": [
+    "续",
+    "streak"
+  ],
+  "日均工时": [
+    "均",
+    "hours"
+  ],
+  "单日跨度": [
+    "昼",
+    "hours"
+  ],
+  "月累计工时": [
+    "计",
+    "monthly"
+  ],
+  "上班时间": [
+    "晨",
+    "arrival"
+  ],
+  "下班时间": [
+    "暮",
+    "night"
+  ],
+  "打卡节奏": [
+    "拍",
+    "streak"
+  ],
+  "月结成就": [
+    "章",
+    "monthly"
+  ],
+  "团队与排行": [
+    "榜",
+    "team"
+  ],
+  "组队打卡": [
+    "队",
+    "team"
+  ],
+  "集体作息": [
+    "合",
+    "arrival"
+  ],
+  "特殊场面": [
+    "夜",
+    "night"
+  ],
+  "团队里程": [
+    "聚",
+    "streak"
+  ],
+  "月结挑战": [
+    "结",
+    "monthly"
+  ]
+};
+
+  const attendanceRules = {
+    days: count => `当月累计有效打卡 ${count} 个工作日。`,
+    streak: count => `连续 ${count} 个应打卡工作日完成有效打卡。`,
+    average: hours => `当月有效工作日日均工时达到 ${hours} 小时。`,
+    longest: hours => `单日首末打卡间隔达到 ${hours === 23 + 55/60 ? '23 小时 55 分钟' : `${hours} 小时`}。`,
+    total: hours => `当月月报总工作时长超过 ${hours} 小时。`,
+    early: count => `累计 ${count} 个有效工作日的首卡在 06:00–07:59。`,
+    beforeNine: count => `累计 ${count} 个有效工作日的首卡在 06:00–08:59。`,
+    nine: count => `累计 ${count} 个有效工作日的首卡在 09:00–09:14。`,
+    lateStart: count => `累计 ${count} 个有效工作日的首卡在 12:00–23:59。`,
+    onTime: count => `累计 ${count} 个有效工作日的末卡在 17:30–18:29。`,
+    night: count => `累计 ${count} 个有效工作日的末卡在 22:00–23:59。`,
+    overnight: count => `累计 ${count} 个有效工作日的末卡在次日 00:00–05:59。`,
+    midAfternoon: count => `累计 ${count} 个有效工作日的末卡在 15:00–15:59。`,
+    rest: count => `累计 ${count} 个休息日或周末完成有效打卡。`,
+    steady: count => `累计 ${count} 个有效工作日的工时在 7 至 9 小时之间（含）。`,
+    return: count => `已有有效打卡后，隔至少 1 个未完成打卡的应打卡工作日再有效打卡，累计 ${count} 次。`,
+    fullWeek: count => `当月有 ${count} 个自然周，周一至周五均为应打卡日且全部有效打卡。`,
+    weekdayVariety: () => '当月周一、周二、周三、周四和周五各有至少 1 次工作日有效打卡。',
+    coverage: percent => `月结时，应打卡工作日的有效打卡率达到 ${percent}%。`,
+    full: () => '月结时，当月所有应打卡工作日都完成有效打卡。',
+    mondays: () => '月结时，当月所有应打卡的周一都完成有效打卡。',
+    fridays: () => '月结时，当月所有应打卡的周五都完成有效打卡。',
+    clean: () => '月结时，至少有 5 个有效工作日，且没有只打了 1 张卡的应打卡工作日。',
+    bookend: () => '月结时，当月首个与末个应打卡工作日均完成有效打卡。',
+    balanced: () => '月结时，至少有 10 个有效工作日，且每个有效工作日的工时均为 6 至 10 小时（含）。',
+    teamDay: count => `至少有 1 个本人有效打卡的工作日，团队有效打卡人数达到 ${count} 人（含本人）。`,
+    teamBusy: () => '月结时，在当月有效打卡人数最多的工作日之一完成有效打卡，当天至少有 2 人。',
+    topHalf: () => '月结时，至少有 2 位成员有工时，本人的工时排名进入前半（人数向上取整）。',
+    topRank: rank => rank === 1
+      ? '月结时，至少有 2 位成员有工时，本人的工时排名第 1（含并列）。'
+      : `月结时，至少有 ${rank} 位成员有工时，本人的工时排名进入前 ${rank}（含并列）。`,
+    tiedFirst: () => '月结时，与另一位成员的总工时和有效打卡天数相同，并列第 1。'
+  };
+
+  const unlockClock = new Intl.DateTimeFormat('sv-SE', {
+    timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit'
+  });
+
+  function unlockStamp(record) {
+    const last = record.events.at(-1);
+    return {day:record.day, time:hasTime(last) ? Number(last.ts) : null};
+  }
+
+  function memberAchievements(row, days, period, team) {
+    const validByDay = new Map(row.valid.map(record => [record.day, record]));
+    const history = new Map();
+    const weekdays = new Set();
+    let streak = 0;
+    let workDays = 0;
+    let knownWorkDays = 0;
+    let workDuration = 0;
+    let totalDuration = 0;
+
+    function recordValue(metric, stamp, value) {
+      if (!history.has(metric)) history.set(metric, []);
+      const points = history.get(metric);
+      points.push({...stamp, value:value ?? (points.length + 1)});
+    }
+
+    for (const [index, day] of days.entries()) {
+      const record = validByDay.get(day.key);
+      if (!record) {
+        if (day.workday) streak = 0;
+        continue;
+      }
+      const stamp = unlockStamp(record);
+      if (record.duration !== null) {
+        totalDuration += record.duration;
+        recordValue('total', stamp, totalDuration);
+        recordValue('longest', stamp, record.duration);
+      }
+      if (!day.workday) {
+        recordValue('rest', stamp);
+        continue;
+      }
+
+      if (workDays > 0 && streak === 0) recordValue('return', stamp);
+      workDays++;
+      streak++;
+      recordValue('days', stamp, workDays);
+      recordValue('streak', stamp, streak);
+      recordValue('teamDay', stamp, day.members);
+
+      const weekday = day.date.getDay();
+      weekdays.add(weekday);
+      recordValue('weekdayVariety', stamp, weekdays.size);
+      if (weekday === 5 && index >= 4 && days.slice(index - 4, index + 1)
+        .every(date => date.workday && validByDay.has(date.key))) {
+        recordValue('fullWeek', stamp);
+      }
+      if (record.duration !== null) {
+        knownWorkDays++;
+        workDuration += record.duration;
+        if (record.duration >= 7*HOUR && record.duration <= 9*HOUR) recordValue('steady', stamp);
+      }
+      if (knownWorkDays === workDays) recordValue('average', stamp, workDuration / workDays);
+
+      if (record.events.every(hasTime)) {
+        const midnight = Date.parse(day.key + 'T00:00:00+08:00');
+        const first = (Number(record.events[0].ts) - midnight) / HOUR;
+        const last = (Number(record.events[1].ts) - midnight) / HOUR;
+        if (first >= 6 && first < 8) recordValue('early', stamp);
+        if (first >= 6 && first < 9) recordValue('beforeNine', stamp);
+        if (first >= 9 && first < 9.25) recordValue('nine', stamp);
+        if (first >= 12 && first < 24) recordValue('lateStart', stamp);
+        if (last >= 15 && last < 16) recordValue('midAfternoon', stamp);
+        if (last >= 17.5 && last < 18.5) recordValue('onTime', stamp);
+        if (last >= 22 && last < 24) recordValue('night', stamp);
+        if (last >= 24 && last < 30) recordValue('overnight', stamp);
+      }
+    }
+
+    const settled = period.closed ? monthAchievementValues(row, validByDay, team) : {};
+    const settlementStamp = monthSettlementStamp(period);
+    const unlock = ({metric, threshold}) => {
+      const points = history.get(metric) || [];
+      if (metric === 'total') {
+        const limit = Math.round(threshold * HOUR);
+        if (Math.round(row.hours * HOUR) <= limit) return;
+        const crossing = points.find(point => point.value > limit);
+        return crossing ? {...crossing, estimated:true} : {
+          day:period.snapshotDay, time:period.snapshot, confirmed:true
+        };
+      }
+      if (metric === 'topRank') {
+        if (settled.rank <= threshold && team.participantCount >= Math.max(2, threshold)) return settlementStamp;
+        return;
+      }
+      if (Object.hasOwn(settled, metric)) return settled[metric] >= threshold ? settlementStamp : undefined;
+      if (metric === 'average' && !(row.averageDuration >= Math.round(threshold * HOUR))) return;
+      const limit = ['average', 'longest'].includes(metric) ? Math.round(threshold * HOUR) : threshold;
+      return points.find(point => point.value >= limit);
+    };
+
+    return achievements.flatMap(item => {
+      const stamp = unlock(item);
+      return stamp ? [{item, stamp}] : [];
+    }).sort((a,b) => stampTime(b.stamp) - stampTime(a.stamp));
+  }
+
+  function monthSettlementStamp(period) {
+    return {day:period.monthCloseDay, time:period.monthClose, settlement:true};
+  }
+
+  function stampTime(stamp) {
+    return stamp.time ?? Date.parse(stamp.day + 'T23:59:59+08:00');
+  }
+
+  function monthAchievementValues(row, validByDay, team) {
+    const {expectedDays, busiestDaySize, participantCount, ranks, tiedLeaders} = team;
+    const rank = ranks.get(row) ?? Infinity;
+    const allCheckedIn = weekday => {
+      const dates = expectedDays.filter(day => day.date.getDay() === weekday);
+      return dates.length > 0 && dates.every(day => validByDay.has(day.key));
+    };
+    return {
+      coverage: expectedDays.length ? row.validDays * 100 / expectedDays.length : 0,
+      full: expectedDays.length > 0 && row.validDays === expectedDays.length,
+      mondays: allCheckedIn(1),
+      fridays: allCheckedIn(5),
+      clean: row.validDays >= 5 && row.partialWorkdayKeys.length === 0,
+      bookend: expectedDays.length >= 2 && validByDay.has(expectedDays[0].key)
+        && validByDay.has(expectedDays.at(-1).key),
+      balanced: row.validDays >= 10 && row.workValid.every(record => record.duration >= 6*HOUR && record.duration <= 10*HOUR),
+      teamBusy: busiestDaySize >= 2 && expectedDays.some(day => day.members === busiestDaySize && validByDay.has(day.key)),
+      topHalf: participantCount >= 2 && rank <= Math.ceil(participantCount / 2),
+      tiedFirst: tiedLeaders && rank === 1,
+      rank
+    };
+  }
+
+  function awardMemberAchievements(rows, days, period) {
+    const participants = rows.filter(row => row.hours > 0);
+    const ranks = new Map();
+    const ties = (row, other) => other && row.hours === other.hours && row.validDays === other.validDays;
+    participants.forEach((row, index) => {
+      const previous = participants[index - 1];
+      ranks.set(row, ties(row, previous) ? ranks.get(previous) : index + 1);
+    });
+    const expectedDays = days.filter(day => day.workday);
+    const team = {
+      expectedDays, ranks, participantCount:participants.length,
+      busiestDaySize:Math.max(0, ...expectedDays.map(day => day.members)),
+      tiedLeaders:Boolean(participants.length >= 2 && ties(participants[1], participants[0]))
+    };
+    for (const row of rows) row.achievements = memberAchievements(row, days, period, team);
+  }
+
+  function largestWindow(times) {
+    times.sort((a, b) => a - b);
+    let left = 0;
+    let largest = 0;
+    for (const [right, time] of times.entries()) {
+      while (time - times[left] > 15 * 60_000) left++;
+      largest = Math.max(largest, right - left + 1);
+    }
+    return largest;
+  }
+
+  function collectiveAchievements(rows, days, period) {
+    const history = new Map();
+    function record(metric, value, stamp) {
+      if (!history.has(metric)) history.set(metric, []);
+      history.get(metric).push({value, stamp});
+    }
+
+    const recordsByDay = new Map(days.map(day => [day.key, []]));
+    const partialDays = new Set();
+    for (const row of rows) {
+      for (const entry of row.valid) recordsByDay.get(entry.day).push({row, entry});
+      for (const key of row.partialWorkdayKeys) partialDays.add(key);
+    }
+
+    const attendees = new Set();
+    let streak = 0;
+    let personDays = 0;
+    const workdays = days.filter(day => day.workday);
+    for (const day of days) {
+      const entries = recordsByDay.get(day.key);
+      const stamp = {day:day.key, time:null};
+      if (!day.workday) {
+        record('rest', entries.length, stamp);
+        continue;
+      }
+
+      for (const {row} of entries) attendees.add(row);
+      const count = entries.length;
+      streak = count >= 5 ? streak + 1 : 0;
+      personDays += count;
+      record('attendance', count, stamp);
+      if (day.date.getDay() === 2) record('tuesday', count, stamp);
+      record('people', attendees.size, stamp);
+      record('streak', streak, stamp);
+      record('personDays', personDays, stamp);
+      if (day.key < period.effectiveDay && !partialDays.has(day.key)) record('clean', count, stamp);
+
+      const starts = [];
+      const ends = [];
+      const midnight = Date.parse(day.key + 'T00:00:00+08:00');
+      let lunch = 0;
+      let evening = 0;
+      let night = 0;
+      let steady = 0;
+      for (const {entry} of entries) {
+        if (entry.duration >= 7 * HOUR && entry.duration <= 9 * HOUR) steady++;
+        if (!entry.events.every(hasTime)) continue;
+        const [start, end] = entry.events.map(event => Number(event.ts));
+        starts.push(start);
+        ends.push(end);
+        const first = (start - midnight) / HOUR;
+        const last = (end - midnight) / HOUR;
+        if (first >= 12 && first < 14) lunch++;
+        if (last >= 17.5 && last < 18.5) evening++;
+        if (last >= 22 && last < 30) night++;
+      }
+      record('startTogether', largestWindow(starts), stamp);
+      record('endTogether', largestWindow(ends), stamp);
+      record('lunch', lunch, stamp);
+      record('evening', evening, stamp);
+      record('night', night, stamp);
+      record('steady', steady, stamp);
+    }
+
+    const teamHours = rows.reduce((sum, row) => sum + row.hours, 0);
+    record('reportedHours', Math.round(teamHours * HOUR) / HOUR,
+      {day:period.snapshotDay, time:period.snapshot, confirmed:true});
+    if (period.closed) {
+      const stamp = monthSettlementStamp(period);
+      const active = rows.filter(row => row.validDays > 0 || row.partialWorkdayKeys.length > 0);
+      const tenDays = rows.filter(row => row.validDays >= 10).length;
+      record('nobodyLeft', active.length >= 5 && active.every(row => row.validDays > 0), stamp);
+      record('everyDay', workdays.length > 0 && workdays.every(day => day.members >= 5), stamp);
+      record('tenDays', tenDays, stamp);
+      record('teamLegend', personDays >= 200 && tenDays >= 8, stamp);
+    }
+
+    return teamAchievements.flatMap(item => {
+      const crossing = history.get(item.metric)?.find(({value}) => item.metric === 'reportedHours'
+        ? value > item.threshold : value >= item.threshold);
+      return crossing ? [{item, stamp:crossing.stamp}] : [];
+    }).sort((a,b) => stampTime(b.stamp) - stampTime(a.stamp));
+  }
+
+  function achievementEntry(item, stamp) {
+    const [glyph, theme] = badgeStyles[item.category];
+    const description = item.description ?? attendanceRules[item.metric](item.threshold);
+    let status = '<div class="achievement-unlocked"><span class="achievement-locked-label">未解锁</span></div>';
+    if (stamp) {
+      const date = stamp.time === null ? stamp.day : unlockClock.format(stamp.time);
+      const machineDate = stamp.time === null ? stamp.day : new Date(stamp.time).toISOString();
+      const label = stamp.settlement ? '月结解锁' : stamp.confirmed ? '月报确认' : stamp.estimated ? '解锁时间（估算）' : stamp.time === null ? '达成日期' : '解锁时间';
+      status = `<div class="achievement-unlocked"><span>${label}</span><time datetime="${machineDate}">${date}</time></div>`;
+    }
+    return `<li class="achievement-entry${stamp ? '' : ' is-locked'}">
+      <span class="achievement-icon badge-${theme}" aria-hidden="true">${glyph}</span>
+      <div>
+        <h4>${esc(item.name)}</h4>
+        <p>${esc(description)}</p>
+      </div>
+      ${status}
+    </li>`;
+  }
+
+  const achievementStatusLabels = {all:'全部成就', locked:'未解锁', unlocked:'已解锁'};
+
+  function renderAchievementList() {
+    const {unlocked, locked} = selected;
+    const catalog = achievementView === 'catalog';
+    const status = catalog ? $('achievementStatus').value : achievementView;
+    const category = catalog ? $('achievementCategory').value : '';
+    const items = status === 'all' ? [...locked, ...unlocked] : status === 'locked' ? locked : unlocked;
+    const visible = category ? items.filter(({item}) => item.category === category) : items;
+    const title = [category, achievementStatusLabels[status], `${visible.length} 项`].filter(Boolean).join(' · ');
+    $('achievementLogTitle').textContent = title;
+    $('achievementFilters').hidden = !catalog;
+    $('achievementList').innerHTML = visible.map(({item, stamp}) => achievementEntry(item, stamp)).join('');
+    const empty = $('achievementEmpty');
+    empty.hidden = visible.length > 0;
+    if (!visible.length) {
+      empty.textContent = catalog ? '没有符合筛选条件的成就。'
+        : status === 'locked' ? '本月成就已全部解锁。' : '本月还没有解锁成就。';
+    }
+    for (const button of $('achievementViews').querySelectorAll('[data-view]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.view === achievementView));
+    }
+  }
+
+  document.body.insertAdjacentHTML('beforeend', `<dialog id="achievementDialog" class="achievement-dialog" aria-labelledby="achievementTitle">
+    <header class="achievement-head">
+      <div class="achievement-avatar" id="achievementAvatar" aria-hidden="true"></div>
+      <div class="achievement-identity">
+        <p id="achievementPeriod"></p>
+        <h2 id="achievementTitle"></h2>
+      </div>
+      <form method="dialog">
+        <button class="achievement-close" type="submit" aria-label="关闭个人成就" autofocus>×</button>
+      </form>
+    </header>
+    <div class="achievement-content">
+      <section class="achievement-summary" aria-labelledby="achievementProgressLabel">
+        <div class="achievement-progress-header">
+          <h3 id="achievementProgressLabel">解锁进度</h3>
+          <p id="achievementProgressText"></p>
+        </div>
+        <progress id="achievementProgress" aria-labelledby="achievementProgressLabel"></progress>
+      </section>
+      <div class="achievement-controls">
+        <div id="achievementViews" class="achievement-views" role="group" aria-label="成就查看方式">
+          <button data-view="locked" type="button" aria-controls="achievementList" aria-pressed="true">未解锁</button>
+          <button data-view="unlocked" type="button" aria-controls="achievementList" aria-pressed="false">已解锁</button>
+          <button data-view="catalog" type="button" aria-controls="achievementList" aria-pressed="false">成就图鉴</button>
+        </div>
+        <div id="achievementFilters" class="achievement-filters" hidden>
+          <div class="achievement-filter">
+            <label for="achievementStatus">状态</label>
+            <select id="achievementStatus" aria-controls="achievementList">
+              <option value="all">全部状态</option>
+              <option value="locked">未解锁</option>
+              <option value="unlocked">已解锁</option>
+            </select>
+          </div>
+          <div class="achievement-filter">
+            <label for="achievementCategory">类别</label>
+            <select id="achievementCategory" aria-controls="achievementList"><option value="">全部类别</option></select>
+          </div>
+        </div>
+      </div>
+      <section class="achievement-log" aria-labelledby="achievementLogTitle">
+        <h3 id="achievementLogTitle" aria-live="polite"></h3>
+        <p class="achievement-empty" id="achievementEmpty" role="status" hidden></p>
+        <ul class="achievement-list" id="achievementList"></ul>
+      </section>
+      <p class="achievement-method" id="achievementMethod"></p>
+    </div>
+  </dialog>`);
+  let achievementView = 'locked';
+  let selected;
+  $('achievementViews').addEventListener('click', event => {
+    const button = event.target.closest('[data-view]');
+    if (!button) return;
+    achievementView = button.dataset.view;
+    renderAchievementList();
+  });
+  $('achievementFilters').addEventListener('change', renderAchievementList);
+  function openAchievementDialog({title, avatar, monthStart, inventory, unlocked, team}) {
+    const earnedItems = new Set(unlocked.map(({item}) => item));
+    const locked = inventory.filter(item => !earnedItems.has(item)).map(item => ({item}));
+    selected = {unlocked, locked};
+    const count = unlocked.length;
+    const group = team ? '团队成就' : '个人成就';
+    const month = `${monthStart.getFullYear()} 年 ${monthStart.getMonth()+1} 月`;
+    $('achievementAvatar').textContent = avatar;
+    $('achievementTitle').textContent = title;
+    $('achievementPeriod').textContent = team ? month : `${month} · ${group}`;
+    $('achievementProgressText').textContent = `已解锁 ${count} / ${inventory.length}`;
+    $('achievementProgress').max = inventory.length;
+    $('achievementProgress').value = count;
+    $('achievementMethod').textContent = team
+      ? '按当前榜单的成员范围计算。北京时间 06:00 为日界线，月结成就于次月 1 日 06:00 结算。'
+      : '解锁条件按本站打卡数据计算。时间采用北京时间，以 06:00 为日界线。月累计时刻根据每日首末打卡估算，月结与排名成就于次月 1 日 06:00 结算。';
+    const category = $('achievementCategory');
+    category.replaceChildren(new Option('全部类别', ''));
+    for (const name of new Set(inventory.map(item => item.category))) category.add(new Option(name, name));
+    $('achievementStatus').value = 'all';
+    achievementView = 'locked';
+    renderAchievementList();
+    const dialog = $('achievementDialog');
+    dialog.querySelector('.achievement-close').setAttribute('aria-label', `关闭${group}`);
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  }
+
+  function openAchievements(row, monthStart) {
+    if (!row) return;
+    openAchievementDialog({title:`${row.name}的成就`, avatar:Array.from(row.name)[0] || '·',
+      monthStart, inventory:achievements, unlocked:row.achievements, team:false});
+  }
+
+  function openTeam(summary) {
+    if (!summary) return;
+    openAchievementDialog({title:'团队成就', avatar:'队', monthStart:summary.monthStart,
+      inventory:teamAchievements, unlocked:summary.teamAwards, team:true});
+  }
+
+  return {normalize, summarize, summarizeArchive, open:openAchievements, openTeam};
+})();

@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).parent / "monthly-review"))
-from render_month_review import CHINA, render_review
+from render_month_review import CHINA
 
 
 def report(first, last):
@@ -42,7 +42,11 @@ if __name__ == "__main__":
     folder.mkdir(parents=True, exist_ok=True)
     today = datetime.now(CHINA).date()
     previous = today.replace(day=1) - timedelta(days=1)
-    (folder / "monthly-review.html").write_text(render_review(report(previous.replace(day=1), previous)), encoding="utf-8")
+    archive = folder / "monthly-archive"
+    archive.mkdir(exist_ok=True)
+    closed = report(previous.replace(day=1), previous)
+    closed["fetched_at"] = datetime.combine(today.replace(day=1), datetime.min.time(), CHINA).replace(hour=6, minute=5).isoformat()
+    (archive / f"{previous:%Y-%m}.json").write_text(json.dumps(closed, ensure_ascii=False), encoding="utf-8")
     (folder / f"month-report-{today.isoformat()}.json").write_text(
         json.dumps(report(today.replace(day=1), today), ensure_ascii=False), encoding="utf-8"
     )

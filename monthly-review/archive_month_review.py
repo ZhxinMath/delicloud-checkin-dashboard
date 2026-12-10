@@ -93,14 +93,12 @@ def run(stage):
         month = first.strftime("%Y-%m")
         suffix = ".0558.json" if stage == "snapshot" else ".json"
         destination = ARCHIVE / (month + suffix)
-        exists = destination.exists()
-        if exists:
-            source = json.loads(destination.read_text(encoding="utf-8"))
+        if destination.exists():
+            raw = json.loads(destination.read_text(encoding="utf-8"))
         else:
-            source = asyncio.run(fetch_month(first, last))
-        raw = filter_report(source)
-        html = render_review(raw)
-        if not exists or raw is not source:
+            raw = asyncio.run(fetch_month(first, last))
+        html = render_review(filter_report(raw))
+        if not destination.exists():
             write_atomic(destination, json.dumps(raw, ensure_ascii=False, separators=(",", ":")))
         if stage == "final":
             write_atomic(PAGE, html)

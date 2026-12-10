@@ -5,12 +5,14 @@ import json
 import os
 import sys
 import threading
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, abort, jsonify, request, send_from_directory
 from web_auth import AuthManager
 
 BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR.parent))
-from attendance_scope import filter_report
+from attendance_scope import EXCLUDED_NAMES, filter_report
+sys.path.insert(0, str(BASE_DIR.parent / "monthly-review"))
+from render_month_review import render_review
 REPORT_DIR = Path(os.environ.get("DELICLOUD_OUTPUT_DIR", Path.home() / "delicloud-reports")).resolve()
 app = Flask(__name__, static_folder=None)
 auth = AuthManager()
@@ -22,17 +24,16 @@ def latest_report():
 
 @app.get("/")
 def index():
-    response = send_from_directory(BASE_DIR, "index.html")
-    response.headers["Cache-Control"] = "no-store, must-revalidate"
-    return response
+    encoded = json.dumps(sorted(EXCLUDED_NAMES), ensure_ascii=True).replace("<", r"\u003c")
+    html = (BASE_DIR / "index.html").read_text(encoding="utf-8")
+    return html.replace("/* EXCLUDED_NAMES */ []", encoded), 200, {"Cache-Control": "no-store, must-revalidate"}
 
-@app.get("/monthly-review.html")
-def monthly_review():
-    if not (REPORT_DIR / "monthly-review.html").is_file():
-        return "月度回顾将在生成后可用。", 404, {"Cache-Control": "no-store"}
-    response = send_from_directory(REPORT_DIR, "monthly-review.html")
-    response.headers["Cache-Control"] = "no-store, must-revalidate"
-    return response
+
+@app.get("/achievements/<filename>")
+def achievement_asset(filename):
+    if filename not in {"achievements.css", "achievements.js"}:
+        abort(404)
+    return send_from_directory(BASE_DIR / "achievements", filename, max_age=0)
 
 @app.get("/pi")
 @app.get("/pi.html")
@@ -41,10 +42,32 @@ def pi_dashboard():
     response.headers["Cache-Control"] = "no-store, must-revalidate"
     return response
 
-def report_response(path):
-    response = jsonify(filter_report(json.loads(path.read_text(encoding="utf-8"))))
+def include_all():
+    return request.args.get("include_all") == "1"
+
+
+def report_response(path, *, baseline=False):
+    report = json.loads(path.read_text(encoding="utf-8"))
+    filtered = filter_report(report)
+    if baseline and include_all() and EXCLUDED_NAMES and filtered is report:
+        response = jsonify({"error": "基准快照缺少全部成员的数据"})
+        response.status_code = 404
+    else:
+        response = jsonify(report if include_all() else filtered)
     response.headers["Cache-Control"] = "no-store, must-revalidate"
     return response
+
+
+@app.get("/monthly-review.html")
+def monthly_review():
+    archives = (REPORT_DIR / "monthly-archive").glob("[0-9][0-9][0-9][0-9]-[0-9][0-9].json")
+    path = max(archives, default=None)
+    if path is None:
+        return "暂无月度回顾。", 404, {"Cache-Control": "no-store"}
+    report = json.loads(path.read_text(encoding="utf-8"))
+    html = render_review(report if include_all() else filter_report(report))
+    return html, 200, {"Cache-Control": "no-store, must-revalidate"}
+
 
 @app.get("/api/report")
 def report():
@@ -67,7 +90,7 @@ def previous_report():
     path = REPORT_DIR / "history" / f"month-report-{baseline_day.isoformat()}-1000.json"
     if not path.exists():
         return jsonify({"error": f"暂无 {baseline_day.isoformat()} 10:00 的基准快照"}), 404
-    response = report_response(path)
+    response = report_response(path, baseline=True)
     response.headers["X-Rank-Baseline"] = f"{baseline_day.isoformat()} 10:00"
     return response
 

@@ -115,7 +115,10 @@ html:has(.member-dialog[open]) { overflow: hidden; }
   .member-dialog { width:calc(100% - 16px); max-height:calc(100dvh - 20px); }
 }
 
+.review-scope{display:inline-block;margin-top:8px;padding:4px 10px;border:1px solid #426987;border-radius:9px;color:#b6eaff;text-decoration:none;font-weight:700}
+.review-scope:hover,.review-scope.is-active{border-color:var(--cyan);color:var(--cyan)}
 </style>
+<link rel="stylesheet" href="/achievements/achievements.css">
 </head>
 <body>
 <main class="wrap">
@@ -124,16 +127,16 @@ html:has(.member-dialog[open]) { overflow: hidden; }
       <div class="brand"><span class="brand-mark">✦</span> MONTHLY REVIEW</div>
       <h1>上个月打卡回顾</h1>
       <p class="sub">@YEAR@ 年 @MONTH@ 月 1 日–@LAST_DAY@ 日 · 团队工时、每日打卡与成员排行</p>
-      <nav class="jump-links" aria-label="回顾导航"><a href="/">← 返回本月榜单</a><a href="#team-timing">团队打卡时间 ↓</a><a href="#members">成员分析 ↓</a></nav>
+      <nav class="jump-links" aria-label="回顾导航"><a id="dashboardLink" href="/">← 返回本月榜单</a><a href="#team-timing">团队打卡时间 ↓</a><button id="teamAchievementBtn" class="team-achievements-button" type="button" aria-haspopup="dialog" hidden>团队成就</button><a href="#members">成员分析 ↓</a></nav>
     </div>
-    <div class="top-meta"><span class="period"><i class="period-dot"></i>上个月 · @YEAR@ 年 @MONTH@ 月</span><strong id="updatedAt">—</strong><span>归档数据采集时间（北京时间）</span></div>
+    <div class="top-meta"><span class="period"><i class="period-dot"></i>上个月 · @YEAR@ 年 @MONTH@ 月</span><strong id="updatedAt">—</strong><span>归档数据采集时间（北京时间）</span><br><a id="reviewScope" class="review-scope" href="?include_all=1">显示全部</a></div>
   </header>
 
   <section class="hero" aria-live="polite">
     <div class="hero-grid">
       <div>
         <div class="eyebrow">🏆 月度工作时长榜一</div>
-
+        
         <div class="winner" id="winnerName">—</div>
         <div class="winner-note" id="winnerNote">正在读取月报快照…</div>
       </div>
@@ -192,9 +195,9 @@ html:has(.member-dialog[open]) { overflow: hidden; }
       <div class="panel-body"><div class="chart" id="activityChart" role="group" aria-label="@MONTH@ 月每日团队活跃度柱状图"></div><div class="chart-footer" id="chartDetail" aria-live="polite"></div></div>
     </article>
     <article class="panel story">
-
+      
       <h2>月度亮点</h2>
-
+      
       <div class="story-list">
         <div class="story-item"><div class="story-icon">↗</div><div><b id="storyPeak">—</b><span>有打卡人数最多</span></div></div>
         <div class="story-item"><div class="story-icon">✓</div><div><b id="storyComplete">—</b><span>完整打卡人数最多</span></div></div>
@@ -227,6 +230,7 @@ html:has(.member-dialog[open]) { overflow: hidden; }
       <div class="timing-kpi"><span>日均打卡跨度</span><strong id="person-duration">—</strong></div>
     </div>
     <p class="person-sample" id="person-sample"></p>
+    <button class="review-achievements-button" id="review-achievements-button" type="button" aria-haspopup="dialog" hidden>查看成就</button>
     <section class="chart-card member-chart">
       <header class="chart-heading">
         <h3>每日上下班时间</h3>
@@ -243,8 +247,15 @@ html:has(.member-dialog[open]) { overflow: hidden; }
   </div>
 </dialog>
 
+<script src="/achievements/achievements.js"></script>
 <script>
 const REPORT = /* REPORT_DATA */;
+const includeAll = new URLSearchParams(location.search).get('include_all') === '1';
+const reviewScope = document.getElementById('reviewScope');
+reviewScope.href = includeAll ? '/monthly-review.html' : '/monthly-review.html?include_all=1';
+reviewScope.textContent = includeAll ? '恢复默认' : '显示全部';
+reviewScope.classList.toggle('is-active', includeAll);
+document.getElementById('dashboardLink').href = includeAll ? '/?include_all=1' : '/';
 
 const state = {metric: 'active', sort: 'hours', scope: 'work', query: '', selectedDay: null};
 const $ = id => document.getElementById(id);
@@ -615,8 +626,30 @@ function renderTeamTiming() {
   showHour(peak);
 }
 
+let archivedAchievements;
+let archiveAwardMembers;
+const reviewAchievementButton = $('review-achievements-button');
+function archiveAchievementSummary() {
+  if (!archivedAchievements) {
+    archivedAchievements = checkinAchievements.summarizeArchive(REPORT, @YEAR@);
+    archiveAwardMembers = new Map(archivedAchievements.rows.map(member => [REPORT.ranking[member.sourceIndex], member]));
+  }
+  return archivedAchievements;
+}
+
+if (typeof checkinAchievements !== 'undefined') {
+  reviewAchievementButton.hidden = false;
+  const teamAchievementButton = $('teamAchievementBtn');
+  teamAchievementButton.hidden = false;
+  teamAchievementButton.addEventListener('click', () => checkinAchievements.openTeam(archiveAchievementSummary()));
+}
+
 function openMember(row) {
   const dialog = $('member-dialog');
+  reviewAchievementButton.onclick = () => {
+    const summary = archiveAchievementSummary();
+    checkinAchievements.open(archiveAwardMembers.get(row), summary.monthStart);
+  };
   const days = row.clock;
   const pairs = days.filter(day => day?.length === 2);
   const singles = days.filter(day => day?.length === 1).length;

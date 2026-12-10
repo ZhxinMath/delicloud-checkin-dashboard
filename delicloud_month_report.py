@@ -13,13 +13,12 @@ import getpass
 import json
 import os
 import sys
+from tempfile import NamedTemporaryFile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeoutError
-
-from attendance_scope import filter_report
 
 MONTH_URL = "https://v2-eapp.delicloud.com/checkin2/web/checkIn/month"
 API_PATH = "/ass/api/v2.0/schedule/findMonthReport"
@@ -83,26 +82,28 @@ def rows_from(value: dict[str, Any]) -> tuple[list[dict[str, Any]], int | None]:
 
 
 def write_outputs(output_dir: Path, rows: list[dict[str, Any]], pages: list[dict[str, Any]]) -> tuple[Path, Path]:
-    report = filter_report({"rows": rows, "pages": pages})
-    rows, pages = report["rows"], report["pages"]
     output_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d")
     json_path = output_dir / f"month-report-{stamp}.json"
     csv_path = output_dir / f"month-report-{stamp}.csv"
-    json_path.write_text(json.dumps({"fetched_at": datetime.now().isoformat(timespec="seconds"),
-                                     "rows": rows, "pages": pages}, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    columns: list[str] = []
-    for row in rows:
-        for key in row:
-            if key not in columns:
-                columns.append(key)
-    with csv_path.open("w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
+    report = {"fetched_at": datetime.now().isoformat(timespec="seconds"), "rows": rows, "pages": pages}
+    columns = list(dict.fromkeys(key for row in rows for key in row))
+    with NamedTemporaryFile(dir=output_dir, delete=False, mode="w", encoding="utf-8-sig", newline="") as csv_file:
+        temporary_csv = Path(csv_file.name)
+        writer = csv.DictWriter(csv_file, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
         for row in rows:
-            writer.writerow({k: (json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
-                             for k, v in row.items()})
+            writer.writerow({key: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else value
+                             for key, value in row.items()})
+    with NamedTemporaryFile(dir=output_dir, delete=False, mode="w", encoding="utf-8") as json_file:
+        temporary_json = Path(json_file.name)
+        json.dump(report, json_file, ensure_ascii=False, indent=2)
+    try:
+        temporary_csv.replace(csv_path)
+        temporary_json.replace(json_path)
+    finally:
+        temporary_csv.unlink(missing_ok=True)
+        temporary_json.unlink(missing_ok=True)
     return json_path, csv_path
 
 
@@ -382,3 +383,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
